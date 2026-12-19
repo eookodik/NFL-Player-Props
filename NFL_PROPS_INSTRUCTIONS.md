@@ -43,9 +43,13 @@ manual runs bypass the time gate.
 The collector uses current-season nflverse player statistics, regular season
 and playoffs. For each player/stat, it weights the season average at 60% and
 the latest four games at 40% (or all available games if fewer than four).
+If the legacy `player_stats.csv` lacks a season, the collector falls back to
+the nflverse `stats_player_week_<season>.csv` release for that season.
 It multiplies this baseline by the opponent's position/stat defensive factor:
 the opponent's average allowed per game divided by the league average across
 opponents, capped between 0.85 and 1.15. An unavailable factor defaults to 1.
+The displayed defensive rank orders opponents by average allowance to that
+position and stat, with rank 1 allowing the fewest.
 
 The model applies a 7% increase to rushing yards when the team's spread is
 at most -7, or to passing yards, receiving yards and receptions when the

@@ -39,6 +39,10 @@ def offer(market, line, price=-110):
 
 
 class ProjectionTests(unittest.TestCase):
+    def test_season_does_not_roll_over_during_the_offseason(self):
+        self.assertEqual(props.season_for(datetime(2026, 8, 31)), 2025)
+        self.assertEqual(props.season_for(datetime(2026, 9, 1)), 2026)
+
     def test_projection_spread_total_and_wind(self):
         data = history()
         factors = {("QB", "DAL", "rushing_yards"): 1.15}
@@ -57,6 +61,15 @@ class ProjectionTests(unittest.TestCase):
         for edge, expected in [(5.99, "PASS"), (6, "LEAN"), (10, "STRONG LEAN"), (15, "TOP PRIORITY")]:
             self.assertEqual(props.tier(edge, []), expected)
         self.assertEqual(props.tier(30, ["INJURY_OUT"]), "PASS")
+
+    def test_defense_rank_and_capped_allowance(self):
+        data = pd.concat([history().assign(opponent_team="DAL", passing_yards=100),
+                          history().assign(opponent_team="NYG", passing_yards=300)])
+        factors = props.defense_factors(data)
+        self.assertEqual(factors[("QB", "DAL", "passing_yards", "rank")], 1)
+        self.assertEqual(factors[("QB", "NYG", "passing_yards", "rank")], 2)
+        self.assertEqual(factors[("QB", "DAL", "passing_yards")], .85)
+        self.assertEqual(factors[("QB", "NYG", "passing_yards")], 1.15)
 
     def test_main_alternate_and_guardrails(self):
         odds = {"bookmakers": [{"key": "fanduel", "markets": [

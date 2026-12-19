@@ -64,7 +64,7 @@ COORDS = {
 FIELDS = [
     "event_id", "kickoff", "season", "week", "player_id", "player", "team",
     "opponent", "position", "stat", "market", "line", "odds", "projection",
-    "edge_pct", "tier", "guardrails", "snap_share", "result", "actual",
+    "edge_pct", "tier", "guardrails", "snap_share", "defense_rank", "result", "actual",
 ]
 ET = pytz.timezone("America/New_York")
 
@@ -89,7 +89,7 @@ def get(url, **kwargs):
 
 
 def season_for(now):
-    return now.year if now.month >= 3 else now.year - 1
+    return now.year if now.month >= 9 else now.year - 1
 
 
 def load_stats(season, prior_seasons=()):
@@ -158,6 +158,7 @@ def defense_factors(stats):
             league = means.loc[position].mean()
             if league > 0:
                 factors[(position, opponent, stat)] = float(np.clip(allowed / league, .85, 1.15))
+                factors[(position, opponent, stat, "rank")] = int(means.loc[position].rank(method="min").loc[opponent])
     return factors
 
 
@@ -298,6 +299,7 @@ def evaluate_event(event, odds, stats, factors, game, injured, wind, snaps, now)
                     "projection": round(projected, 2), "edge_pct": round(edge, 2),
                     "tier": tier(edge, blocks), "guardrails": ";".join(flags),
                     "snap_share": round(snaps[(normalized(player["player_display_name"]), team)], 3) if (normalized(player["player_display_name"]), team) in snaps else "",
+                    "defense_rank": factors.get((player["position"], opponent, stat, "rank"), ""),
                     "result": "PENDING", "actual": "",
                 }
                 key = (player_id, stat)
@@ -380,7 +382,7 @@ def write_log(rows):
 def fmt_leg(row):
     kickoff = parse_time(row["kickoff"]).astimezone(ET).strftime("%a %b %d %I:%M %p ET")
     name = str(row["player"]).replace("|", "\\|")
-    return f"{kickoff} | {name} ({row['team']}) | Over {row['line']} {row['stat'].replace('_', ' ')} | {int(row['odds']):+d} | {float(row['projection']):.1f} | {float(row['edge_pct']):+.1f}% | {row['tier']}"
+    return f"{kickoff} | {name} ({row['team']}) | Over {row['line']} {row['stat'].replace('_', ' ')} | {int(row['odds']):+d} | {float(row['projection']):.1f} | {float(row['edge_pct']):+.1f}% | {row.get('defense_rank') or '—'} | {row['tier']}"
 
 
 def render(rows, audit, now):
@@ -392,12 +394,12 @@ def render(rows, audit, now):
         if size not in tickets:
             lines += ["Not enough distinct qualifying players to fill this ticket.", ""]
         else:
-            lines += ["Kickoff | Player | Prop | Odds | Projection | Edge | Tier", "--- | --- | --- | ---: | ---: | ---: | ---"]
+            lines += ["Kickoff | Player | Prop | Odds | Projection | Edge | Def. rank | Tier", "--- | --- | --- | ---: | ---: | ---: | ---: | ---"]
             lines += [fmt_leg(row) for row in sorted(tickets[size], key=lambda r: r["kickoff"])]
             lines.append("")
-    lines += ["## Top Individual Player Prop Plays", "", "Kickoff | Player | Prop | Odds | Projection | Edge | Tier", "--- | --- | --- | ---: | ---: | ---: | ---"]
+    lines += ["## Top Individual Player Prop Plays", "", "Kickoff | Player | Prop | Odds | Projection | Edge | Def. rank | Tier", "--- | --- | --- | ---: | ---: | ---: | ---: | ---"]
     qualifying = sorted((r for r in rows if r["tier"] in {"TOP PRIORITY", "STRONG LEAN"} and parse_time(r["kickoff"]) > now), key=lambda r: (parse_time(r["kickoff"]), -float(r["edge_pct"])))
-    lines += [fmt_leg(row) for row in qualifying] or ["No qualifying upcoming plays. | — | — | — | — | — | —"]
+    lines += [fmt_leg(row) for row in qualifying] or ["No qualifying upcoming plays. | — | — | — | — | — | — | —"]
     lines += ["", "## Live Odds & API Credit Audit", ""]
     lines += [f"- {item}" for item in audit]
     lines += ["", "Projections are estimates, not guarantees. Only live, unlocked FanDuel overs are shown.", ""]
