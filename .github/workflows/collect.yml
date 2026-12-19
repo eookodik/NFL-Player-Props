@@ -1,0 +1,88 @@
+name: Collect NFL player props
+
+on:
+  schedule:
+    # Each Eastern time has a UTC candidate for daylight and standard time.
+    - cron: '30 20 * * 1,4'
+    - cron: '30 21 * * 1,4'
+    - cron: '0 14 * * 0,5,6'
+    - cron: '0 15 * * 0,5,6'
+    - cron: '30 19 * * 5,6'
+    - cron: '30 20 * * 5,6'
+    - cron: '15 19 * * 0'
+    - cron: '15 20 * * 0'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: nfl-props-collection
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check Eastern schedule
+        id: schedule
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          SCHEDULE: ${{ github.event.schedule }}
+        run: |
+          python3 - <<'PY'
+          import os
+          from datetime import datetime, timedelta, timezone
+          from zoneinfo import ZoneInfo
+
+          if os.environ["EVENT_NAME"] == "workflow_dispatch":
+              should_run = True
+          else:
+              minute, hour, _, _, weekdays = os.environ["SCHEDULE"].split()
+              now = datetime.now(timezone.utc)
+              scheduled = now.replace(
+                  hour=int(hour), minute=int(minute), second=0, microsecond=0
+              )
+              while scheduled > now or str((scheduled.weekday() + 1) % 7) not in weekdays.split(","):
+                  scheduled -= timedelta(days=1)
+              eastern = scheduled.astimezone(ZoneInfo("America/New_York"))
+              times = {
+                  0: {(16, 30)},             # Monday
+                  3: {(16, 30)},             # Thursday
+                  4: {(10, 0), (15, 30)},   # Friday
+                  5: {(10, 0), (15, 30)},   # Saturday
+                  6: {(10, 0), (15, 15)},   # Sunday
+              }
+              should_run = (eastern.hour, eastern.minute) in times.get(eastern.weekday(), set())
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              print(f"run={'true' if should_run else 'false'}", file=output)
+          PY
+
+      - uses: actions/checkout@v4
+        if: steps.schedule.outputs.run == 'true'
+
+      - uses: actions/setup-python@v5
+        if: steps.schedule.outputs.run == 'true'
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        if: steps.schedule.outputs.run == 'true'
+        run: python -m pip install -r requirements.txt
+
+      - name: Collect props
+        if: steps.schedule.outputs.run == 'true'
+        env:
+          ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
+        run: python scripts/nfl_props.py
+
+      - name: Commit and push results
+        if: steps.schedule.outputs.run == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- results/README.md data/daily_props_log.csv
+          if ! git diff --cached --quiet -- results/README.md data/daily_props_log.csv; then
+            git commit --only -m "Update NFL player props" -- results/README.md data/daily_props_log.csv
+            git push
+          fi
