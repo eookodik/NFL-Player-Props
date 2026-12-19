@@ -1,6 +1,8 @@
 import unittest
 from datetime import datetime, timedelta, timezone
-from unittest.mock import patch
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import Mock, patch
 
 import pandas as pd
 
@@ -127,6 +129,46 @@ class LogTests(unittest.TestCase):
             {"status": "Questionable", "athlete": {"displayName": "Other Player"}},
         ]}]}
         self.assertEqual(props.injuries(), {"testplayer"})
+
+
+class CollectionTests(unittest.TestCase):
+    @patch.object(props, "get")
+    def test_falls_back_to_new_weekly_feed_when_legacy_is_stale(self, get):
+        old = history().assign(season=2024)
+        current = history().rename(columns={"recent_team": "team"})
+        get.side_effect = [
+            Mock(content=old.to_csv(index=False).encode()),
+            Mock(content=current.to_csv(index=False).encode()),
+        ]
+        result = props.load_stats(2026)
+        self.assertEqual(set(result["season"]), {2026})
+        self.assertEqual(result.iloc[0]["recent_team"], "PHI")
+        self.assertEqual(get.call_args_list[1].args[0], props.WEEKLY_STATS_URL.format(season=2026))
+
+    def test_collection_only_requests_unlocked_games_within_48_hours(self):
+        events = [dict(event(hours), id=str(hours)) for hours in (-1, 47, 49)]
+        schedule = pd.DataFrame([dict(game(), gameday="2026-11-03")])
+        responses = [
+            Mock(headers={"x-requests-remaining": "50"}, json=Mock(return_value=events)),
+            Mock(headers={"x-requests-remaining": "43"}, json=Mock(return_value={
+                "bookmakers": [{"key": "fanduel", "markets": [offer("player_pass_yds", 150)]}]})),
+        ]
+        with TemporaryDirectory() as directory:
+            with patch.object(props, "LOG", Path(directory) / "log.csv"), \
+                 patch.object(props, "REPORT", Path(directory) / "report.md"), \
+                 patch.object(props, "now_utc", return_value=NOW), \
+                 patch.object(props, "load_stats", return_value=history()), \
+                 patch.object(props, "load_schedule", return_value=schedule), \
+                 patch.object(props, "load_snaps", return_value={}), \
+                 patch.object(props, "injuries", return_value=set()), \
+                 patch.object(props, "wind_for", return_value=0), \
+                 patch.object(props, "get", side_effect=responses) as get, \
+                 patch.dict("os.environ", {"ODDS_API_KEY": "test-key"}):
+                self.assertEqual(props.main(), 0)
+                self.assertEqual(get.call_count, 2)
+                self.assertIn("/events/47/odds", get.call_args_list[1].args[0])
+                self.assertIn("Test Player", props.REPORT.read_text())
+                self.assertIn("x-requests-remaining: 43", props.REPORT.read_text())
 
 
 if __name__ == "__main__":
