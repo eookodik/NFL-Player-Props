@@ -1,4 +1,5 @@
 import unittest
+import textwrap
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -59,8 +60,51 @@ class ProjectionTests(unittest.TestCase):
         low["targets"] = 3.49
         self.assertFalse(props.volume_ok(low))
         for edge, expected in [(5.99, "PASS"), (6, "LEAN"), (10, "STRONG LEAN"), (15, "TOP PRIORITY")]:
-            self.assertEqual(props.tier(edge, []), expected)
-        self.assertEqual(props.tier(30, ["INJURY_OUT"]), "PASS")
+            self.assertEqual(props.tier(edge, 40, "passing_yards", []), expected)
+        self.assertEqual(props.tier(30, 40, "passing_yards", ["INJURY_OUT"]), "PASS")
+
+    def test_raw_cushion_boundaries_and_percentage_guardrails(self):
+        for stat, low, high in [
+            ("passing_yards", 22, 32), ("rushing_yards", 11, 16),
+            ("receiving_yards", 11, 16), ("receptions", 1.2, 1.8),
+        ]:
+            with self.subTest(stat=stat):
+                self.assertEqual(props.tier(30, low - .001, stat, []), "LEAN")
+                self.assertEqual(props.tier(30, low, stat, []), "STRONG LEAN")
+                self.assertEqual(props.tier(30, high - .001, stat, []), "STRONG LEAN")
+                self.assertEqual(props.tier(30, high, stat, []), "TOP PRIORITY")
+                self.assertEqual(props.tier(9.99, high, stat, []), "LEAN")
+                self.assertEqual(props.tier(14.99, high, stat, []), "STRONG LEAN")
+        self.assertEqual(props.tier(30, 5.3 - 3.5, "receptions", []), "TOP PRIORITY")
+
+    def test_yardage_line_floors_apply_to_main_and_alternates(self):
+        for market in ("player_rush_yds", "player_rush_yds_alternate",
+                       "player_reception_yds", "player_reception_yds_alternate"):
+            for position in ("QB", "RB"):
+                minimum = 15.5 if position == "QB" and "rush" in market else 12.5
+                for line in (0.5, 4.5, minimum - .1, minimum):
+                    with self.subTest(market=market, position=position, line=line):
+                        odds = {"bookmakers": [{"key": "fanduel", "markets": [offer(market, line)]}]}
+                        rows = props.evaluate_event(event(), odds, history(position), {}, game(), set(), 0, {}, NOW)
+                        self.assertEqual(bool(rows), line >= minimum)
+
+    def test_offer_tiers_require_raw_cushion_for_main_and_alternates(self):
+        for market, line, minimum, priority in [
+            ("player_pass_yds", 100, 22, 32),
+            ("player_pass_yds_alternate", 100, 22, 32),
+            ("player_rush_yds", 20, 11, 16),
+            ("player_rush_yds_alternate", 20, 11, 16),
+            ("player_reception_yds", 20, 11, 16),
+            ("player_reception_yds_alternate", 20, 11, 16),
+            ("player_receptions", 3.5, 1.2, 1.8),
+        ]:
+            for cushion, expected in [(minimum - .01, "LEAN"), (minimum, "STRONG LEAN"),
+                                      (priority, "TOP PRIORITY")]:
+                with self.subTest(market=market, cushion=cushion):
+                    odds = {"bookmakers": [{"key": "fanduel", "markets": [offer(market, line)]}]}
+                    with patch.object(props, "projection", return_value=line + cushion):
+                        rows = props.evaluate_event(event(), odds, history(), {}, game(), set(), 0, {}, NOW)
+                    self.assertEqual(rows[0]["tier"], expected)
 
     def test_defense_rank_and_capped_allowance(self):
         data = pd.concat([history().assign(opponent_team="DAL", passing_yards=100),
@@ -108,6 +152,7 @@ class TicketTests(unittest.TestCase):
     def test_distinct_players_across_tickets_and_team_limits(self):
         rows = [
             {"player_id": str(i), "team": str(i % 6), "edge_pct": 40 - i,
+             "projection": 100 - i, "line": 10,
              "tier": "TOP PRIORITY", "kickoff": event()["commence_time"]}
             for i in range(18)
         ]
@@ -121,11 +166,35 @@ class TicketTests(unittest.TestCase):
 
     def test_small_slate_and_started_games(self):
         rows = [{"player_id": str(i), "team": str(i % 4), "edge_pct": 20,
+                 "projection": 50, "line": 20,
                  "tier": "STRONG LEAN", "kickoff": event()["commence_time"]} for i in range(11)]
         rows.append(dict(rows[0], player_id="locked", kickoff=event(-1)["commence_time"]))
         tickets = props.build_tickets(rows, NOW)
         self.assertEqual([size for size, _ in tickets], [5, 6])
         self.assertNotIn("locked", [r["player_id"] for _, ticket in tickets for r in ticket])
+
+    def test_slate_and_raw_cushion_ranking(self):
+        saturday = datetime(2026, 12, 19, 23, tzinfo=timezone.utc)
+        rows = [
+            {"player_id": str(i), "team": str(i), "edge_pct": 100 - i,
+             "projection": 40 + i, "line": 20, "tier": "TOP PRIORITY",
+             "kickoff": "2026-12-20T01:00:00+00:00"}
+            for i in range(6)
+        ]
+        rows += [dict(rows[0], player_id="sunday", projection=1000,
+                      kickoff="2026-12-20T18:00:00+00:00")]
+        tickets = props.build_tickets(rows, saturday)
+        self.assertEqual([r["player_id"] for r in tickets[0][1]], ["5", "4", "3", "2", "1"])
+
+    def test_next_upcoming_slate_and_today_already_started(self):
+        now = datetime(2026, 12, 19, 23, tzinfo=timezone.utc)
+        past_today = "2026-12-19T22:00:00+00:00"
+        sunday = "2026-12-20T18:00:00+00:00"
+        monday = "2026-12-22T01:00:00+00:00"
+        self.assertEqual(str(props.target_game_date([monday, sunday], now)), "2026-12-20")
+        self.assertEqual(str(props.target_game_date([past_today, sunday], now)), "2026-12-19")
+        self.assertEqual(str(props.target_game_date([sunday], now, today_scheduled=True)), "2026-12-19")
+        self.assertIsNone(props.target_game_date([], now))
 
 
 class LogTests(unittest.TestCase):
@@ -171,8 +240,8 @@ class CollectionTests(unittest.TestCase):
         self.assertEqual(result.iloc[0]["recent_team"], "PHI")
         self.assertEqual(get.call_args_list[1].args[0], props.WEEKLY_STATS_URL.format(season=2026))
 
-    def test_collection_only_requests_unlocked_games_within_48_hours(self):
-        events = [dict(event(hours), id=str(hours)) for hours in (-1, 47, 49)]
+    def test_collection_requests_only_the_next_eastern_game_date(self):
+        events = [dict(event(hours), id=str(hours)) for hours in (47, 61, 73)]
         schedule = pd.DataFrame([dict(game(), gameday="2026-11-03")])
         responses = [
             Mock(headers={"x-requests-remaining": "50"}, json=Mock(return_value=events)),
@@ -195,6 +264,61 @@ class CollectionTests(unittest.TestCase):
                 self.assertIn("/events/47/odds", get.call_args_list[1].args[0])
                 self.assertIn("Test Player", props.REPORT.read_text())
                 self.assertIn("x-requests-remaining: 43", props.REPORT.read_text())
+
+    def test_collection_does_not_advance_when_todays_games_started(self):
+        events = [dict(event(47), id="future")]
+        schedule = pd.DataFrame([dict(game(), gameday="2026-11-01")])
+        with TemporaryDirectory() as directory:
+            with patch.object(props, "LOG", Path(directory) / "log.csv"), \
+                 patch.object(props, "REPORT", Path(directory) / "report.md"), \
+                 patch.object(props, "now_utc", return_value=NOW), \
+                 patch.object(props, "load_stats", return_value=history()), \
+                 patch.object(props, "load_schedule", return_value=schedule), \
+                 patch.object(props, "load_snaps", return_value={}), \
+                 patch.object(props, "injuries", return_value=set()), \
+                 patch.object(props, "get", return_value=Mock(headers={}, json=Mock(return_value=events))) as get, \
+                 patch.dict("os.environ", {"ODDS_API_KEY": "test-key"}):
+                self.assertEqual(props.main(), 0)
+                self.assertEqual(get.call_count, 1)
+                self.assertIn("Target game date (Eastern): 2026-11-01", props.REPORT.read_text())
+
+    def test_collection_requests_next_slate_more_than_48_hours_away(self):
+        events = [dict(event(73), id="future")]
+        schedule = pd.DataFrame([dict(game(), gameday="2026-11-04")])
+        responses = [Mock(headers={}, json=Mock(return_value=events)),
+                     Mock(headers={}, json=Mock(return_value={"bookmakers": []}))]
+        with TemporaryDirectory() as directory:
+            with patch.object(props, "LOG", Path(directory) / "log.csv"), \
+                 patch.object(props, "REPORT", Path(directory) / "report.md"), \
+                 patch.object(props, "now_utc", return_value=NOW), \
+                 patch.object(props, "load_stats", return_value=history()), \
+                 patch.object(props, "load_schedule", return_value=schedule), \
+                 patch.object(props, "load_snaps", return_value={}), \
+                 patch.object(props, "injuries", return_value=set()), \
+                 patch.object(props, "wind_for", return_value=0), \
+                 patch.object(props, "get", side_effect=responses) as get, \
+                 patch.dict("os.environ", {"ODDS_API_KEY": "test-key"}):
+                self.assertEqual(props.main(), 0)
+                self.assertIn("/events/future/odds", get.call_args_list[1].args[0])
+
+
+class WorkflowTests(unittest.TestCase):
+    def test_daily_afternoon_refresh_in_both_timezones(self):
+        workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/collect.yml").read_text()
+        self.assertIn("cron: '45 19 * * *'", workflow)
+        self.assertIn("cron: '45 20 * * *'", workflow)
+        script = textwrap.dedent(workflow.split("python3 - <<'PY'\n", 1)[1].split("\n          PY", 1)[0])
+        for date, correct_hour, wrong_hour in [("2026-07-07", 19, 20), ("2026-12-22", 20, 19)]:
+            for hour, expected in [(correct_hour, "true"), (wrong_hour, "false")]:
+                with self.subTest(date=date, hour=hour), TemporaryDirectory() as directory:
+                    output = Path(directory) / "output"
+                    code = script.replace("datetime.now(timezone.utc)",
+                                          f"datetime.fromisoformat('{date}T{hour:02d}:45:00+00:00')")
+                    with patch.dict("os.environ", {"EVENT_NAME": "schedule",
+                                                  "SCHEDULE": f"45 {hour} * * *",
+                                                  "GITHUB_OUTPUT": str(output)}):
+                        exec(code, {})
+                    self.assertEqual(output.read_text().strip(), f"run={expected}")
 
 
 if __name__ == "__main__":

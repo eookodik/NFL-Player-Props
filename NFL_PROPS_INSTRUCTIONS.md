@@ -31,6 +31,8 @@ Times are Eastern (America/New_York), year-round:
 | Friday and Saturday | 10:00 AM, 3:30 PM |
 | Sunday | 10:00 AM, 3:15 PM |
 
+An additional refresh runs daily at 3:45 PM.
+
 UTC cron entries cover both standard and daylight time. A Python `zoneinfo`
 gate checks the scheduled UTC occurrence against the Eastern schedule, so only
 the appropriate seasonal candidate runs. GitHub may delay or drop scheduled
@@ -60,13 +62,20 @@ further 12% reduction. Closed roofs and domes are treated as zero wind.
 For each offered over, **edge** is `100 × (projection / line − 1)`. It is a
 projection-to-line difference, not a probability or betting expected value.
 FanDuel main lines require American odds of -135 or better; alternate lines
-require -185 or better and at least 18% edge. Of eligible offers, the collector
-keeps the highest edge for each player/stat in each event. Edges of 6%, 10%,
-and 15% yield LEAN, STRONG LEAN, and TOP PRIORITY respectively unless a
-guardrail forces PASS. Only STRONG LEAN and TOP PRIORITY appear as plays.
+require -185 or better and at least 18% edge. Rushing and receiving yard lines
+below 12.5 are excluded, as are quarterback rushing lines below 15.5.
+Of eligible offers, the collector keeps the largest raw projection-minus-line
+cushion for each player/stat in each event. A STRONG LEAN requires at least
+10% edge and a cushion of 22 passing yards, 11 rushing or receiving yards, or
+1.2 receptions. TOP PRIORITY requires at least 15% edge and a cushion of 32
+passing yards, 16 rushing or receiving yards, or 1.8 receptions. Remaining
+unblocked offers with at least 6% edge are LEAN; guardrails force PASS. Only
+STRONG LEAN and TOP PRIORITY appear as plays.
 
 The 5-, 6-, and 7-leg tickets are built greedily in that order from qualifying
-unlocked plays, highest edge first. A player cannot occur twice on a ticket or
+unlocked plays, largest raw cushion first (the model does not estimate hit
+probability). Raw yards and receptions are ranked in their own units, so yardage
+offers can rank ahead of reception offers. A player cannot occur twice on a ticket or
 across completed tickets, and each ticket has at most two players per team.
 A ticket is omitted if it cannot be filled; partial tickets do not reserve
 players for later tickets.
@@ -81,8 +90,10 @@ players for later tickets.
 - An unmatched schedule game blocks all its plays. If weather is unavailable,
   passing yards, receiving yards, and receptions fail closed with
   `WEATHER_UNKNOWN`; rushing-yard plays are not blocked by weather alone.
-- The collector requests odds only for games starting within 48 hours.
-  Started games are locked out of new picks and ticket building; the log
+- The collector selects today's Eastern game date if games are scheduled today,
+  even after they start; otherwise it selects the next upcoming Eastern game
+  date. It requests odds only for unlocked games on that date, and never mixes
+  dates on tickets. Started games are locked out of new picks; the log
   preserves already recorded lines after kickoff.
 - Pending logged plays are graded only after the matched schedule game has
   scores and exactly one matching player stat row is available: actual above
