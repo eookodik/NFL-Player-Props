@@ -90,6 +90,19 @@ class ProjectionTests(unittest.TestCase):
             self.assertEqual(row["tier"], "PASS")
             self.assertIn(flag, row["guardrails"])
 
+    def test_postseason_history_uses_latest_team(self):
+        data = history().assign(recent_team="DAL", week=18)
+        postseason = history().iloc[:1].assign(recent_team="PHI", season_type="POST", week=1)
+        odds = {"bookmakers": [{"key": "fanduel", "markets": [offer("player_pass_yds", 150)]}]}
+        rows = props.evaluate_event(event(), odds, pd.concat([data, postseason]), {}, game(), set(), 0, {}, NOW)
+        self.assertEqual(rows[0]["team"], "PHI")
+
+    @patch.object(props, "get")
+    def test_open_retractable_roof_uses_forecast(self, get):
+        get.return_value.json.return_value = {"hourly": {
+            "time": ["2026-11-01T17:00"], "wind_speed_10m": [19]}}
+        self.assertEqual(props.wind_for(event(), pd.Series(dict(game(), roof="open"))), 19)
+
 
 class TicketTests(unittest.TestCase):
     def test_distinct_players_across_tickets_and_team_limits(self):

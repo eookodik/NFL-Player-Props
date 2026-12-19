@@ -178,7 +178,7 @@ def wind_for(event, game):
     roof = str(game.get("roof", "")).lower()
     if roof in {"dome", "closed"}:
         return 0.0
-    if roof != "outdoors" or str(game.get("location", "")).lower() != "home":
+    if roof not in {"outdoors", "open"} or str(game.get("location", "")).lower() != "home":
         return None
     coords = COORDS.get(TEAMS.get(event["home_team"]))
     if not coords:
@@ -239,7 +239,10 @@ def evaluate_event(event, odds, stats, factors, game, injured, wind, snaps, now)
     teams = {TEAMS.get(event["home_team"]), TEAMS.get(event["away_team"])}
     players = {}
     for player_id, history in stats.groupby("player_id"):
-        history = history.sort_values(["season", "week"])
+        history = history.sort_values(
+            ["season", "season_type", "week"],
+            key=lambda s: s.map({"REG": 0, "POST": 1}) if s.name == "season_type" else s,
+        )
         latest = history.iloc[-1]
         if latest["recent_team"] not in teams:
             continue
