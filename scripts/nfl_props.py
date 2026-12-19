@@ -3,12 +3,13 @@
 
 import csv
 import io
+import math
 import os
 import re
 import sys
 import unicodedata
 from collections import Counter
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
@@ -67,6 +68,12 @@ FIELDS = [
     "edge_pct", "tier", "guardrails", "snap_share", "defense_rank", "result", "actual",
 ]
 ET = pytz.timezone("America/New_York")
+CUSHIONS = {
+    "passing_yards": (22.0, 32.0),
+    "rushing_yards": (11.0, 16.0),
+    "receiving_yards": (11.0, 16.0),
+    "receptions": (1.2, 1.8),
+}
 
 
 def now_utc():
@@ -75,6 +82,15 @@ def now_utc():
 
 def parse_time(value):
     return datetime.fromisoformat(str(value).replace("Z", "+00:00")).astimezone(timezone.utc)
+
+
+def target_game_date(kickoffs, now, today_scheduled=False):
+    today = now.astimezone(ET).date()
+    times = [parse_time(kickoff) for kickoff in kickoffs]
+    if today_scheduled or any(kickoff.astimezone(ET).date() == today for kickoff in times):
+        return today
+    upcoming = [kickoff.astimezone(ET).date() for kickoff in times if kickoff > now]
+    return min(upcoming) if upcoming else None
 
 
 def normalized(value):
@@ -225,12 +241,13 @@ def volume_ok(history):
     return False
 
 
-def tier(edge, blocks):
+def tier(edge, cushion, stat, blocks):
     if blocks or edge < 6:
         return "PASS"
-    if edge >= 15:
+    minimum, priority = CUSHIONS[stat]
+    if edge >= 15 and (cushion >= priority or math.isclose(cushion, priority, rel_tol=0, abs_tol=1e-9)):
         return "TOP PRIORITY"
-    if edge >= 10:
+    if edge >= 10 and (cushion >= minimum or math.isclose(cushion, minimum, rel_tol=0, abs_tol=1e-9)):
         return "STRONG LEAN"
     return "LEAN"
 
@@ -272,6 +289,10 @@ def evaluate_event(event, odds, stats, factors, game, injured, wind, snaps, now)
                     continue
                 player_id, history = matches[0]
                 player = history.iloc[-1]
+                if stat in {"rushing_yards", "receiving_yards"} and line < 12.5:
+                    continue
+                if stat == "rushing_yards" and player["position"] == "QB" and line < 15.5:
+                    continue
                 team = player["recent_team"]
                 opponent = TEAMS[event["away_team"]] if team == TEAMS[event["home_team"]] else TEAMS[event["home_team"]]
                 projected = projection(history, stat, opponent, game, team, wind, factors)
@@ -300,21 +321,27 @@ def evaluate_event(event, odds, stats, factors, game, injured, wind, snaps, now)
                     "team": team, "opponent": opponent, "position": player["position"],
                     "stat": stat, "market": market_key, "line": line, "odds": price,
                     "projection": round(projected, 2), "edge_pct": round(edge, 2),
-                    "tier": tier(edge, blocks), "guardrails": ";".join(flags),
+                    "tier": tier(edge, projected - line, stat, blocks), "guardrails": ";".join(flags),
                     "snap_share": round(snaps[(normalized(player["player_display_name"]), team)], 3) if (normalized(player["player_display_name"]), team) in snaps else "",
                     "defense_rank": factors.get((player["position"], opponent, stat, "rank"), ""),
                     "result": "PENDING", "actual": "",
                 }
                 key = (player_id, stat)
-                if key not in best or edge > best[key][0]:
-                    best[key] = (edge, row)
+                cushion = projected - line
+                if key not in best or cushion > best[key][0]:
+                    best[key] = (cushion, row)
     return [value[1] for value in best.values()]
 
 
 def build_tickets(rows, now):
     used = set()
     tickets = []
-    candidates = sorted((r for r in rows if r["tier"] in {"TOP PRIORITY", "STRONG LEAN"} and parse_time(r["kickoff"]) > now), key=lambda r: (-float(r["edge_pct"]), r["player_id"]))
+    slate = target_game_date((r["kickoff"] for r in rows), now)
+    candidates = sorted(
+        (r for r in rows if r["tier"] in {"TOP PRIORITY", "STRONG LEAN"}
+         and parse_time(r["kickoff"]) > now and parse_time(r["kickoff"]).astimezone(ET).date() == slate),
+        key=lambda r: (-(float(r["projection"]) - float(r["line"])), r["player_id"]),
+    )
     for size in (5, 6, 7):
         ticket, teams, local = [], Counter(), set()
         for row in candidates:
@@ -446,11 +473,15 @@ def main():
             events = response.json()
             if not isinstance(events, list):
                 raise ValueError("Unexpected events response")
+            today = now.astimezone(ET).date()
+            today_scheduled = schedule["gameday"].astype(str).eq(today.isoformat()).any()
+            slate = target_game_date((event["commence_time"] for event in events), now, today_scheduled)
+            audit.append(f"Target game date (Eastern): {slate or 'none available'}.")
             factors = defense_factors(stats)
             for event in events:
                 current = now_utc()
                 kickoff = parse_time(event["commence_time"])
-                if not current < kickoff <= current + timedelta(hours=48):
+                if kickoff <= current or kickoff.astimezone(ET).date() != slate:
                     continue
                 game = schedule_game(schedule, event)
                 if not TEAMS.get(event.get("home_team")) or not TEAMS.get(event.get("away_team")):
@@ -477,7 +508,7 @@ def main():
     finish = now_utc()
     grade_log(log, all_stats, schedule, finish)
     write_log(merge_log(log, rows, finish))
-    audit.append(f"Event odds requests: {event_calls}; only events within 48 hours were requested.")
+    audit.append(f"Event odds requests: {event_calls}; only unlocked games on the target Eastern date were requested.")
     audit.append("API credits: " + (", ".join(f"{k}: {v}" for k, v in credits.items()) if credits else "not reported"))
     REPORT.parent.mkdir(parents=True, exist_ok=True)
     REPORT.write_text(render(rows, audit, finish), encoding="utf-8")
