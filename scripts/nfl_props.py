@@ -65,7 +65,8 @@ COORDS = {
 FIELDS = [
     "event_id", "kickoff", "season", "week", "player_id", "player", "team",
     "opponent", "position", "stat", "market", "line", "odds", "projection",
-    "edge_pct", "tier", "guardrails", "snap_share", "defense_rank", "result", "actual",
+    "edge_pct", "hit_probability", "role", "qb_status", "tier", "guardrails",
+    "snap_share", "defense_rank", "result", "actual",
 ]
 ET = pytz.timezone("America/New_York")
 CUSHIONS = {
@@ -211,23 +212,111 @@ def wind_for(event, game):
     return None
 
 
-def projection(history, stat, opponent, game, team, wind, factors):
+def player_roles(stats):
+    players = []
+    for player_id, history in stats.groupby("player_id"):
+        history = history.sort_values(
+            ["season", "season_type", "week"],
+            key=lambda s: s.map({"REG": 0, "POST": 1}) if s.name == "season_type" else s,
+        )
+        latest = history.iloc[-1]
+        position = latest["position"]
+        if position not in {"WR", "RB", "TE"}:
+            continue
+        team_history = history[history["recent_team"] == latest["recent_team"]]
+        volume = team_history["carries" if position == "RB" else "targets"].mean()
+        players.append((latest["recent_team"], position, -volume, str(player_id), player_id))
+    roles = {}
+    counts = Counter()
+    for team, position, _, _, player_id in sorted(players):
+        counts[(team, position)] += 1
+        rank = counts[(team, position)]
+        if rank <= (2 if position == "WR" else 1):
+            roles[player_id] = f"{position}{rank}"
+    return roles
+
+
+def quarterback_status(stats, game, team, injured=None):
+    if game is None:
+        return "UNKNOWN"
+    side = "home" if team == game.get("home_team") else "away" if team == game.get("away_team") else None
+    if side is None:
+        return "UNKNOWN"
+    scheduled_id = game.get(f"{side}_qb_id")
+    scheduled_name = game.get(f"{side}_qb_name")
+    qbs = stats[(stats["recent_team"] == team) & (stats["position"] == "QB")]
+    if qbs.empty:
+        return "UNKNOWN"
+    attempts = qbs.groupby("player_id")["attempts"].sum()
+    if attempts.empty or attempts.max() <= 0:
+        return "UNKNOWN"
+    leaders = set(attempts[attempts == attempts.max()].index)
+    if pd.notna(scheduled_id) and str(scheduled_id).strip():
+        matches = qbs[qbs["player_id"].astype(str) == str(scheduled_id)]
+    elif pd.notna(scheduled_name) and str(scheduled_name).strip():
+        matches = qbs[qbs["player_display_name"].map(normalized) == normalized(scheduled_name)]
+    else:
+        leader_names = set(qbs[qbs["player_id"].isin(leaders)]["player_display_name"].map(normalized))
+        return "STARTER_OUT" if injured is not None and leader_names and leader_names <= injured else "UNKNOWN"
+    ids = set(matches["player_id"])
+    if len(ids) != 1:
+        return "UNKNOWN"
+    return "STARTER" if ids <= leaders else "BACKUP"
+
+
+def projection(history, stat, opponent, game, team, wind, factors, role=None, qb_status="UNKNOWN"):
     season_avg = history[stat].mean()
     last4 = history.sort_values(["season_type", "week"], key=lambda s: s.map({"REG": 0, "POST": 1}) if s.name == "season_type" else s).tail(4)[stat].mean()
     position = history.iloc[-1]["position"]
     factor = factors.get((position, opponent, stat), 1.0)
     value = (.6 * season_avg + .4 * last4) * factor
+    defense_rank = factors.get((position, opponent, stat, "rank"))
+    if role and defense_rank is not None and defense_rank > 16 and stat in {"rushing_yards", "receiving_yards", "receptions"}:
+        value *= 1.03
     spread = pd.to_numeric(game.get("spread_line"), errors="coerce") if game is not None else np.nan
     total = pd.to_numeric(game.get("total_line"), errors="coerce") if game is not None else np.nan
     # nflverse spread_line is positive when the home team is favored.
     team_spread = -spread if game is not None and team == game["home_team"] else spread
-    if stat == "rushing_yards" and team_spread <= -7:
+    signal = str(game.get("total_signal", "")).strip().lower() if game is not None else ""
+    grinder = total <= 41
+    shootout = not grinder and (total >= 47.5 or signal == "over")
+    if not grinder and stat == "rushing_yards" and (team_spread <= -7 or (role and shootout)):
         value *= 1.07
-    elif stat in {"passing_yards", "receiving_yards", "receptions"} and (total >= 48 or team_spread >= 6.5):
+    elif not grinder and stat in {"passing_yards", "receiving_yards", "receptions"} and (shootout or team_spread >= 6.5):
         value *= 1.07
+    if grinder:
+        value *= .93
+    if qb_status in {"BACKUP", "STARTER_OUT"}:
+        value *= .93
     if wind is not None and wind >= 18 and stat in {"passing_yards", "receiving_yards", "receptions"}:
         value *= .88
     return float(value)
+
+
+def hit_probability(history, stat, projected, line):
+    values = history[stat].dropna()
+    if values.empty:
+        return 0.0
+    # Shift the observed distribution to the matchup-adjusted projection;
+    # a symmetric beta prior prevents small samples from implying certainty.
+    adjusted = values + projected - values.mean()
+    return float(((adjusted > line).sum() + 2) / (len(adjusted) + 4))
+
+
+def lottery_line(row):
+    return row.get("stat") in {"rushing_yards", "receiving_yards"} and float(row["line"]) >= 99.5
+
+
+def recommendation_key(row):
+    market = row.get("market", "")
+    alternate = market.endswith("_alternate")
+    preferred = not alternate or (
+        row.get("role") in {"WR1", "WR2", "RB1", "TE1"}
+        and row.get("stat") in {"rushing_yards", "receiving_yards"}
+        and float(row["line"]) >= 49.5
+    )
+    return (-int(preferred), -float(row.get("hit_probability") or 0),
+            -(float(row["projection"]) - float(row["line"])), str(row["player_id"]))
 
 
 def volume_ok(history):
@@ -241,19 +330,21 @@ def volume_ok(history):
     return False
 
 
-def tier(edge, cushion, stat, blocks):
+def tier(edge, cushion, stat, blocks, probability=1.0):
     if blocks or edge < 6:
         return "PASS"
     minimum, priority = CUSHIONS[stat]
-    if edge >= 15 and (cushion >= priority or math.isclose(cushion, priority, rel_tol=0, abs_tol=1e-9)):
+    if probability >= .62 and edge >= 15 and (cushion >= priority or math.isclose(cushion, priority, rel_tol=0, abs_tol=1e-9)):
         return "TOP PRIORITY"
-    if edge >= 10 and (cushion >= minimum or math.isclose(cushion, minimum, rel_tol=0, abs_tol=1e-9)):
+    if probability >= .62 and edge >= 10 and (cushion >= minimum or math.isclose(cushion, minimum, rel_tol=0, abs_tol=1e-9)):
         return "STRONG LEAN"
     return "LEAN"
 
 
 def evaluate_event(event, odds, stats, factors, game, injured, wind, snaps, now):
     teams = {TEAMS.get(event["home_team"]), TEAMS.get(event["away_team"])}
+    roles = player_roles(stats)
+    quarterbacks = {team: quarterback_status(stats, game, team, injured) for team in teams}
     players = {}
     for player_id, history in stats.groupby("player_id"):
         history = history.sort_values(
@@ -295,8 +386,11 @@ def evaluate_event(event, odds, stats, factors, game, injured, wind, snaps, now)
                     continue
                 team = player["recent_team"]
                 opponent = TEAMS[event["away_team"]] if team == TEAMS[event["home_team"]] else TEAMS[event["home_team"]]
-                projected = projection(history, stat, opponent, game, team, wind, factors)
+                role = roles.get(player_id, "")
+                qb_status = quarterbacks[team]
+                projected = projection(history, stat, opponent, game, team, wind, factors, role, qb_status)
                 edge = 100 * (projected / line - 1)
+                probability = hit_probability(history, stat, projected, line)
                 if alternate and edge < 18:
                     continue
                 blocks = []
@@ -321,16 +415,22 @@ def evaluate_event(event, odds, stats, factors, game, injured, wind, snaps, now)
                     "team": team, "opponent": opponent, "position": player["position"],
                     "stat": stat, "market": market_key, "line": line, "odds": price,
                     "projection": round(projected, 2), "edge_pct": round(edge, 2),
-                    "tier": tier(edge, projected - line, stat, blocks), "guardrails": ";".join(flags),
+                    "hit_probability": round(probability, 4), "role": role, "qb_status": qb_status,
+                    "tier": tier(edge, projected - line, stat, blocks, probability), "guardrails": ";".join(flags),
                     "snap_share": round(snaps[(normalized(player["player_display_name"]), team)], 3) if (normalized(player["player_display_name"]), team) in snaps else "",
                     "defense_rank": factors.get((player["position"], opponent, stat, "rank"), ""),
                     "result": "PENDING", "actual": "",
                 }
                 key = (player_id, stat)
-                cushion = projected - line
-                if key not in best or cushion > best[key][0]:
-                    best[key] = (cushion, row)
-    return [value[1] for value in best.values()]
+                if lottery_line(row) and row["tier"] in {"TOP PRIORITY", "STRONG LEAN"}:
+                    row["tier"] = "LEAN"
+                qualifies = row["tier"] in {"TOP PRIORITY", "STRONG LEAN"}
+                previous_qualifies = key in best and best[key]["tier"] in {"TOP PRIORITY", "STRONG LEAN"}
+                if key not in best or (qualifies and not previous_qualifies):
+                    best[key] = row
+                elif qualifies == previous_qualifies and recommendation_key(row) < recommendation_key(best[key]):
+                    best[key] = row
+    return list(best.values())
 
 
 def build_tickets(rows, now):
@@ -339,8 +439,9 @@ def build_tickets(rows, now):
     slate = target_game_date((r["kickoff"] for r in rows), now)
     candidates = sorted(
         (r for r in rows if r["tier"] in {"TOP PRIORITY", "STRONG LEAN"}
+         and not lottery_line(r)
          and parse_time(r["kickoff"]) > now and parse_time(r["kickoff"]).astimezone(ET).date() == slate),
-        key=lambda r: (-(float(r["projection"]) - float(r["line"])), r["player_id"]),
+        key=recommendation_key,
     )
     for size in (5, 6, 7):
         ticket, teams, local = [], Counter(), set()
@@ -412,7 +513,7 @@ def write_log(rows):
 def fmt_leg(row):
     kickoff = parse_time(row["kickoff"]).astimezone(ET).strftime("%a %b %d %I:%M %p ET")
     name = str(row["player"]).replace("|", "\\|")
-    return f"{kickoff} | {name} ({row['team']}) | Over {row['line']} {row['stat'].replace('_', ' ')} | {int(row['odds']):+d} | {float(row['projection']):.1f} | {float(row['edge_pct']):+.1f}% | {row.get('defense_rank') or '—'} | {row['tier']}"
+    return f"{kickoff} | {name} ({row['team']}) | Over {row['line']} {row['stat'].replace('_', ' ')} | {int(row['odds']):+d} | {float(row['projection']):.1f} | {float(row['edge_pct']):+.1f}% | {float(row['hit_probability']):.1%} | {row.get('defense_rank') or '—'} | {row['tier']}"
 
 
 def render(rows, audit, now):
@@ -424,12 +525,12 @@ def render(rows, audit, now):
         if size not in tickets:
             lines += ["Not enough distinct qualifying players to fill this ticket.", ""]
         else:
-            lines += ["Kickoff | Player | Prop | Odds | Projection | Edge | Def. rank | Tier", "--- | --- | --- | ---: | ---: | ---: | ---: | ---"]
+            lines += ["Kickoff | Player | Prop | Odds | Projection | Edge | Hit estimate | Def. rank | Tier", "--- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---"]
             lines += [fmt_leg(row) for row in sorted(tickets[size], key=lambda r: r["kickoff"])]
             lines.append("")
-    lines += ["## Top Individual Player Prop Plays", "", "Kickoff | Player | Prop | Odds | Projection | Edge | Def. rank | Tier", "--- | --- | --- | ---: | ---: | ---: | ---: | ---"]
-    qualifying = sorted((r for r in rows if r["tier"] in {"TOP PRIORITY", "STRONG LEAN"} and parse_time(r["kickoff"]) > now), key=lambda r: (parse_time(r["kickoff"]), -float(r["edge_pct"])))
-    lines += [fmt_leg(row) for row in qualifying] or ["No qualifying upcoming plays. | — | — | — | — | — | — | —"]
+    lines += ["## Top Individual Player Prop Plays", "", "Kickoff | Player | Prop | Odds | Projection | Edge | Hit estimate | Def. rank | Tier", "--- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---"]
+    qualifying = sorted((r for r in rows if r["tier"] in {"TOP PRIORITY", "STRONG LEAN"} and not lottery_line(r) and parse_time(r["kickoff"]) > now), key=recommendation_key)
+    lines += [fmt_leg(row) for row in qualifying] or ["No qualifying upcoming plays. | — | — | — | — | — | — | — | —"]
     lines += ["", "## Live Odds & API Credit Audit", ""]
     lines += [f"- {item}" for item in audit]
     lines += ["", "Projections are estimates, not guarantees. Only live, unlocked FanDuel overs are shown.", ""]

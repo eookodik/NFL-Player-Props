@@ -52,7 +52,66 @@ class ProjectionTests(unittest.TestCase):
         away = game().copy()
         away["spread_line"] = 6.5
         away["total_line"] = 40
-        self.assertAlmostEqual(props.projection(data, "passing_yards", "DAL", away, "DAL", 0, {}), 214)
+        self.assertAlmostEqual(props.projection(data, "passing_yards", "DAL", away, "DAL", 0, {}), 186)
+
+    def test_matchup_boundaries_and_opponent_factors(self):
+        data = history("RB")
+        neutral = dict(game(), spread_line=0)
+        factors = {("RB", "DAL", "rushing_yards"): 1.15}
+        for total, role, expected in [(47.49, "RB1", 115), (47.5, "RB1", 123.05),
+                                      (47.5, "", 115), (41, "RB1", 106.95)]:
+            with self.subTest(total=total, role=role):
+                matchup = pd.Series(dict(neutral, total_line=total))
+                self.assertAlmostEqual(props.projection(data, "rushing_yards", "DAL", matchup, "PHI", 0, factors, role), expected)
+        matchup = pd.Series(dict(neutral, total_line=None, total_signal="Over"))
+        self.assertAlmostEqual(props.projection(data, "rushing_yards", "DAL", matchup, "PHI", 0, {}, "RB1"), 107)
+        matchup = pd.Series(dict(neutral, total_line=41, total_signal="Over"))
+        self.assertAlmostEqual(props.projection(data, "rushing_yards", "DAL", matchup, "PHI", 0, {}, "RB1"), 93)
+        self.assertAlmostEqual(props.projection(data, "receiving_yards", "DAL", game(), "PHI", 0, {}, "RB1", "BACKUP"), 99.51)
+        matchup = pd.Series(dict(neutral, total_line=45))
+        for rank, role, expected in [(16, "RB1", 100), (17, "RB1", 103), (17, "", 100)]:
+            with self.subTest(rank=rank, role=role):
+                ranked = {("RB", "DAL", "rushing_yards", "rank"): rank}
+                self.assertAlmostEqual(props.projection(data, "rushing_yards", "DAL", matchup, "PHI", 0, ranked, role), expected)
+
+    def test_primary_roles_follow_team_volume(self):
+        players = []
+        for position, volumes in [("WR", [9, 7, 5]), ("RB", [16, 8]), ("TE", [6, 3])]:
+            for index, volume in enumerate(volumes):
+                players.append(history(position).assign(
+                    player_id=f"{position}{index}", targets=volume, carries=volume))
+        roles = props.player_roles(pd.concat(players))
+        self.assertEqual(roles, {"RB0": "RB1", "TE0": "TE1", "WR0": "WR1", "WR1": "WR2"})
+
+    def test_backup_quarterback_evidence_and_unknown(self):
+        starter = history().assign(player_id="starter", player_display_name="Starter", attempts=30)
+        backup = history().assign(player_id="backup", player_display_name="Backup", attempts=10)
+        stats = pd.concat([starter, backup])
+        self.assertEqual(props.quarterback_status(stats, pd.Series(dict(game(), home_qb_id="backup")), "PHI"), "BACKUP")
+        self.assertEqual(props.quarterback_status(stats, pd.Series(dict(game(), home_qb_name="Starter")), "PHI"), "STARTER")
+        self.assertEqual(props.quarterback_status(stats, game(), "PHI", {"starter"}), "STARTER_OUT")
+        self.assertEqual(props.quarterback_status(stats, game(), "PHI"), "UNKNOWN")
+        self.assertEqual(props.quarterback_status(stats, pd.Series(dict(game(), home_qb_id="new")), "PHI", {"starter"}), "UNKNOWN")
+        self.assertAlmostEqual(props.projection(history("WR"), "receiving_yards", "DAL", game(), "PHI", 0, {}, "WR1", "STARTER_OUT"), 99.51)
+
+    def test_quarterback_status_changes_evaluated_projection(self):
+        receiver = history("WR")
+        starter = history().assign(player_id="starter", player_display_name="Starter", attempts=30)
+        backup = history().assign(player_id="backup", player_display_name="Backup", attempts=10)
+        stats = pd.concat([receiver, starter, backup])
+        odds = {"bookmakers": [{"key": "fanduel", "markets": [offer("player_reception_yds", 49.5)]}]}
+        starter_row = props.evaluate_event(event(), odds, stats, {}, pd.Series(dict(game(), home_qb_id="starter")), set(), 0, {}, NOW)[0]
+        backup_row = props.evaluate_event(event(), odds, stats, {}, pd.Series(dict(game(), home_qb_id="backup")), set(), 0, {}, NOW)[0]
+        self.assertEqual(backup_row["qb_status"], "BACKUP")
+        self.assertAlmostEqual(backup_row["projection"], starter_row["projection"] * .93, places=2)
+
+    def test_hit_probability_and_threshold(self):
+        data = history("WR")
+        data["receiving_yards"] = [20, 40, 60, 80]
+        self.assertEqual(props.hit_probability(data, "receiving_yards", 50, 50), .5)
+        self.assertEqual(props.hit_probability(data, "receiving_yards", 70, 50), .625)
+        self.assertEqual(props.tier(30, 20, "receiving_yards", [], .6199), "LEAN")
+        self.assertEqual(props.tier(30, 20, "receiving_yards", [], .62), "TOP PRIORITY")
 
     def test_volume_and_tier_boundaries(self):
         self.assertTrue(props.volume_ok(history("RB")))
@@ -124,8 +183,8 @@ class ProjectionTests(unittest.TestCase):
         ]}]}
         rows = props.evaluate_event(event(), odds, history(), {}, game(), set(), 0, {}, NOW)
         self.assertEqual(len(rows), 1)
-        self.assertEqual(rows[0]["line"], 150)
-        self.assertEqual(rows[0]["tier"], "TOP PRIORITY")
+        self.assertEqual(rows[0]["line"], 190)
+        self.assertEqual(rows[0]["tier"], "STRONG LEAN")
         for injured, wind, at, flag in [(None, 0, NOW, "INJURY_UNKNOWN"),
                                         ({"testplayer"}, 0, NOW, "INJURY_OUT"),
                                         (set(), None, NOW, "WEATHER_UNKNOWN"),
@@ -133,6 +192,26 @@ class ProjectionTests(unittest.TestCase):
             row = props.evaluate_event(event(), odds, history(), {}, game(), injured, wind, {}, at)[0]
             self.assertEqual(row["tier"], "PASS")
             self.assertIn(flag, row["guardrails"])
+
+    def test_preferred_baselines_and_lottery_exclusion(self):
+        data = history("WR")
+        markets = [offer("player_reception_yds_alternate", line) for line in (30, 49.5, 99.5)]
+        odds = {"bookmakers": [{"key": "fanduel", "markets": markets}]}
+        rows = props.evaluate_event(event(), odds, data, {}, game(), set(), 0, {}, NOW)
+        self.assertEqual(rows[0]["line"], 49.5)
+        self.assertEqual(rows[0]["role"], "WR1")
+        self.assertGreaterEqual(rows[0]["hit_probability"], .62)
+        odds["bookmakers"][0]["markets"] = [offer("player_reception_yds", 99.5)]
+        row = props.evaluate_event(event(), odds, data, {}, game(), set(), 0, {}, NOW)[0]
+        self.assertNotIn(row["tier"], {"TOP PRIORITY", "STRONG LEAN"})
+
+    def test_low_hit_rate_cannot_be_a_top_recommendation(self):
+        data = history("WR")
+        data["receiving_yards"] = [0, 0, 0, 400]
+        odds = {"bookmakers": [{"key": "fanduel", "markets": [offer("player_reception_yds", 49.5)]}]}
+        row = props.evaluate_event(event(), odds, data, {}, game(), set(), 0, {}, NOW)[0]
+        self.assertLess(row["hit_probability"], .62)
+        self.assertEqual(row["tier"], "LEAN")
 
     def test_postseason_history_uses_latest_team(self):
         data = history().assign(recent_team="DAL", week=18)
@@ -149,6 +228,23 @@ class ProjectionTests(unittest.TestCase):
 
 
 class TicketTests(unittest.TestCase):
+    def test_tickets_rank_preferred_lines_by_probability_and_exclude_lottery(self):
+        rows = [
+            {"player_id": str(i), "team": str(i), "edge_pct": 40,
+             "projection": 120, "line": 30, "stat": "receiving_yards",
+             "market": "player_reception_yds_alternate", "role": "WR1",
+             "hit_probability": .7, "tier": "TOP PRIORITY",
+             "kickoff": event()["commence_time"]}
+            for i in range(7)
+        ]
+        rows[0].update(line=49.5, hit_probability=.63)
+        rows[1].update(line=50, hit_probability=.8)
+        rows[2].update(line=99.5, hit_probability=.99)
+        rows[3].update(line=65, market="player_reception_yds", hit_probability=.75)
+        ticket = props.build_tickets(rows, NOW)[0][1]
+        self.assertEqual([r["player_id"] for r in ticket[:3]], ["1", "3", "0"])
+        self.assertNotIn("2", [r["player_id"] for r in ticket])
+
     def test_distinct_players_across_tickets_and_team_limits(self):
         rows = [
             {"player_id": str(i), "team": str(i % 6), "edge_pct": 40 - i,

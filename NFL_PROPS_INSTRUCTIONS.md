@@ -51,31 +51,55 @@ It multiplies this baseline by the opponent's position/stat defensive factor:
 the opponent's average allowed per game divided by the league average across
 opponents, capped between 0.85 and 1.15. An unavailable factor defaults to 1.
 The displayed defensive rank orders opponents by average allowance to that
-position and stat, with rank 1 allowing the fewest.
+position and stat, with rank 1 allowing the fewest. Primary players receive
+an additional 3% on rushing yards, receiving yards and receptions against a
+rank of 17 or higher; missing ranks receive no such adjustment.
 
-The model applies a 7% increase to rushing yards when the team's spread is
-at most -7, or to passing yards, receiving yards and receptions when the
-game total is at least 48 or the team's spread is at least +6.5. For those
-passing and receiving stats, forecast wind of at least 18 mph applies a
-further 12% reduction. Closed roofs and domes are treated as zero wind.
+Primary roles are inferred from current-season average team volume: the top two
+WRs and top TE by targets and the top RB by carries. In a game with a total of
+at least 47.5, or an explicit `total_signal` of `Over`, their rushing-yard
+projection rises 7%; passing yards, receiving yards and receptions rise 7%
+for all players. The same 7% increases apply to rushing yards for a team
+favored by at least 7, or to passing/receiving stats for an underdog of at
+least 6.5. These increases do not stack. A total of 41 or less overrides these
+boosts and reduces all projections by 7%.
+
+A scheduled quarterback is compared with the team's season attempts leader;
+an identified backup reduces that team's projections by 7%. If no quarterback
+is specified but the attempts leader is out, doubtful or on injured reserve,
+the same penalty applies. Unknown quarterback status is recorded as `UNKNOWN`
+and does not imply a starter or a backup. Future schedule quarterback data may
+be unavailable. Forecast wind of at least 18 mph reduces passing yards,
+receiving yards and receptions by 12%. Closed roofs and domes are zero wind.
+These adjustments multiply the position/stat defense factor described above,
+which already boosts weaker defenses with above-average allowances. The
+collector has no points market or independent source of Over signals; an
+explicit signal is used only if supplied in the schedule game data.
 
 For each offered over, **edge** is `100 × (projection / line − 1)`. It is a
 projection-to-line difference, not a probability or betting expected value.
 FanDuel main lines require American odds of -135 or better; alternate lines
 require -185 or better and at least 18% edge. Rushing and receiving yard lines
 below 12.5 are excluded, as are quarterback rushing lines below 15.5.
-Of eligible offers, the collector keeps the largest raw projection-minus-line
-cushion for each player/stat in each event. A STRONG LEAN requires at least
+For each offered line, the hit estimate shifts historical game results by the
+difference between the matchup projection and the historical mean, then
+computes `(games above line + 2) / (games played + 4)`. This smoothing limits
+small-sample certainty; pushes are not wins. It is an uncalibrated historical
+estimate, not a guarantee or betting expected value. A STRONG LEAN requires at least
 10% edge and a cushion of 22 passing yards, 11 rushing or receiving yards, or
 1.2 receptions. TOP PRIORITY requires at least 15% edge and a cushion of 32
-passing yards, 16 rushing or receiving yards, or 1.8 receptions. Remaining
+passing yards, 16 rushing or receiving yards, or 1.8 receptions. Both also
+require an estimated hit probability of at least 62%. Receiving and rushing
+lines of 99.5 or greater (100+ yard milestones) cannot be top plays. Remaining
 unblocked offers with at least 6% edge are LEAN; guardrails force PASS. Only
-STRONG LEAN and TOP PRIORITY appear as plays.
+STRONG LEAN and TOP PRIORITY appear as plays. For each player/stat, qualifying
+offers take precedence over other offers; standard overs and primary-player
+receiving/rushing alternates of at least 49.5 are preferred, followed by hit
+estimate and raw cushion.
 
 The 5-, 6-, and 7-leg tickets are built greedily in that order from qualifying
-unlocked plays, largest raw cushion first (the model does not estimate hit
-probability). Raw yards and receptions are ranked in their own units, so yardage
-offers can rank ahead of reception offers. A player cannot occur twice on a ticket or
+unlocked plays using the same preference, probability and cushion ordering.
+Raw cushions are compared across different units only as a tiebreaker. A player cannot occur twice on a ticket or
 across completed tickets, and each ticket has at most two players per team.
 A ticket is omitted if it cannot be filled; partial tickets do not reserve
 players for later tickets.
