@@ -319,6 +319,20 @@ def recommendation_key(row):
             -(float(row["projection"]) - float(row["line"])), str(row["player_id"]))
 
 
+PRIMARY_ROLES = {"WR1", "TE1", "RB1"}
+RECEIVING_STATS = {"receiving_yards", "receptions"}
+
+
+def carry_share(stats, player_id, team, games=3):
+    team_rows = stats[stats["recent_team"] == team]
+    recent = team_rows[["season", "week"]].drop_duplicates().sort_values(["season", "week"]).tail(games)
+    rows = team_rows.merge(recent, on=["season", "week"])
+    total = rows["carries"].sum()
+    if total <= 0:
+        return None
+    return float(rows[rows["player_id"] == player_id]["carries"].sum() / total)
+
+
 def volume_ok(history):
     position = history.iloc[-1]["position"]
     if position == "QB":
@@ -402,6 +416,19 @@ def evaluate_event(event, odds, stats, factors, game, injured, wind, snaps, now)
                     blocks.append("LOW_VOLUME")
                 if game is None:
                     blocks.append("MATCHUP_UNKNOWN")
+                if player["position"] in {"WR", "TE", "RB"} and role not in PRIMARY_ROLES:
+                    blocks.append("NON_PRIMARY_ROLE")
+                if player["position"] == "WR" and stat == "receiving_yards":
+                    if line >= 69.5:
+                        blocks.append("RECEIVING_LINE_CAP")
+                    elif line > 49.5:
+                        total = pd.to_numeric(game.get("total_line"), errors="coerce") if game is not None else np.nan
+                        if qb_status != "STARTER" or pd.isna(total) or total < 44.5:
+                            blocks.append("QB_TOTAL_GATE")
+                if player["position"] == "RB" and stat == "rushing_yards":
+                    share = carry_share(stats, player_id, team)
+                    if share is None or share < .55:
+                        blocks.append("LOW_CARRY_SHARE")
                 if wind is None and stat in {"passing_yards", "receiving_yards", "receptions"}:
                     blocks.append("WEATHER_UNKNOWN")
                 if parse_time(event["commence_time"]) <= now:
@@ -433,30 +460,43 @@ def evaluate_event(event, odds, stats, factors, game, injured, wind, snaps, now)
     return list(best.values())
 
 
+def is_pass_catcher(row):
+    position = row.get("position")
+    return position in {"WR", "TE"} or (position == "RB" and row.get("stat") in RECEIVING_STATS)
+
+
 def build_tickets(rows, now):
     used = set()
+    catchers = Counter()
     tickets = []
     slate = target_game_date((r["kickoff"] for r in rows), now)
     candidates = sorted(
         (r for r in rows if r["tier"] in {"TOP PRIORITY", "STRONG LEAN"}
          and not lottery_line(r)
+         and (r.get("position") not in {"WR", "TE", "RB"} or r.get("role") in PRIMARY_ROLES)
          and parse_time(r["kickoff"]) > now and parse_time(r["kickoff"]).astimezone(ET).date() == slate),
         key=recommendation_key,
     )
     for size in (5, 6, 7):
         ticket, teams, local = [], Counter(), set()
+        catchers_here = Counter()
         for row in candidates:
             player_id = row["player_id"]
+            catcher = is_pass_catcher(row)
             if player_id in used or player_id in local or teams[row["team"]] >= 2:
+                continue
+            if catcher and catchers[row["team"]] + catchers_here[row["team"]] >= 2:
                 continue
             ticket.append(row)
             local.add(player_id)
             teams[row["team"]] += 1
+            catchers_here[row["team"]] += catcher
             if len(ticket) == size:
                 break
         if len(ticket) == size:
             tickets.append((size, ticket))
             used.update(local)
+            catchers.update(catchers_here)
     return tickets
 
 

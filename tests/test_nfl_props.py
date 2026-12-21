@@ -205,6 +205,50 @@ class ProjectionTests(unittest.TestCase):
         row = props.evaluate_event(event(), odds, data, {}, game(), set(), 0, {}, NOW)[0]
         self.assertNotIn(row["tier"], {"TOP PRIORITY", "STRONG LEAN"})
 
+    def test_primary_target_qb_total_and_carry_share_gates(self):
+        wr = history("WR")
+        g = game()
+        row = props.evaluate_event(event(), {"bookmakers": [{"key": "fanduel", "markets": [
+            offer("player_reception_yds_alternate", 59.5)]}]}, wr, {}, g, set(), 0, {}, NOW)[0]
+        self.assertIn("QB_TOTAL_GATE", row["guardrails"])
+        qb = history("QB").assign(player_id="q1", player_display_name="QB One")
+        both = pd.concat([wr, qb])
+        g["home_qb_id"] = "q1"
+        low = g.copy()
+        low["total_line"] = 44
+        for gm, flag in [(g, ""), (low, "QB_TOTAL_GATE")]:
+            row = props.evaluate_event(event(), {"bookmakers": [{"key": "fanduel", "markets": [
+                offer("player_reception_yds_alternate", 59.5)]}]}, both, {}, gm, set(), 0, {}, NOW)[0]
+            self.assertEqual("QB_TOTAL_GATE" in row["guardrails"], bool(flag))
+        row = props.evaluate_event(event(), {"bookmakers": [{"key": "fanduel", "markets": [
+            offer("player_reception_yds_alternate", 79.5)]}]}, both, {}, g, set(), 0, {}, NOW)[0]
+        self.assertIn("RECEIVING_LINE_CAP", row["guardrails"])
+        wr3 = pd.concat([wr, wr.assign(player_id="w2", player_display_name="W2", targets=9),
+                         wr.assign(player_id="w3", player_display_name="W3", targets=8)])
+        row = props.evaluate_event(event(), {"bookmakers": [{"key": "fanduel", "markets": [
+            offer("player_reception_yds", 40)]}]}, wr3, {}, g, set(), 0, {}, NOW)[0]
+        self.assertIn("NON_PRIMARY_ROLE", row["guardrails"])
+        rb = history("RB")
+        split = pd.concat([rb, rb.assign(player_id="r2", player_display_name="R2", carries=15)])
+        for data, blocked in [(rb, False), (split, True)]:
+            row = props.evaluate_event(event(), {"bookmakers": [{"key": "fanduel", "markets": [
+                offer("player_rush_yds", 40)]}]}, data, {}, g, set(), 0, {}, NOW)[0]
+            self.assertEqual("LOW_CARRY_SHARE" in row["guardrails"], blocked)
+
+    def test_tickets_limit_pass_catchers_per_team_across_tickets(self):
+        rows = [
+            {"player_id": str(i), "team": str(i % 6), "edge_pct": 40 - i, "projection": 100 - i,
+             "line": 10, "stat": "receiving_yards", "position": "WR", "role": "WR1",
+             "tier": "TOP PRIORITY", "kickoff": event()["commence_time"]}
+            for i in range(18)
+        ]
+        rows[0]["role"] = "WR3"
+        tickets = props.build_tickets(rows, NOW)
+        ids = [r["player_id"] for _, t in tickets for r in t]
+        self.assertNotIn("0", ids)
+        for team in {r["team"] for r in rows}:
+            self.assertLessEqual(sum(r["team"] == team for _, t in tickets for r in t), 2)
+
     def test_low_hit_rate_cannot_be_a_top_recommendation(self):
         data = history("WR")
         data["receiving_yards"] = [0, 0, 0, 400]

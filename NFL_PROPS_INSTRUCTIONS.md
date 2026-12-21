@@ -104,6 +104,17 @@ across completed tickets, and each ticket has at most two players per team.
 A ticket is omitted if it cannot be filled; partial tickets do not reserve
 players for later tickets.
 
+### Week 15 tightening
+
+- Primary targets only: WR, TE and RB plays must be the team's WR1, TE1 or RB1
+  (`NON_PRIMARY_ROLE` otherwise), and across all tickets each team contributes
+  at most 2 pass-catchers (WR/TE, or RB receiving props).
+- WR receiving-yard lines of 69.5 or more are blocked (`RECEIVING_LINE_CAP`);
+  lines above 49.5 require a confirmed `STARTER` quarterback and a game total
+  of at least 44.5 (`QB_TOTAL_GATE`).
+- RB rushing-yard overs require at least 55% of the team's carries over its
+  last 3 games (`LOW_CARRY_SHARE`).
+
 ## Protections, locking, and grading
 
 - Out, doubtful, and injured-reserve players are blocked. If the injury feed
