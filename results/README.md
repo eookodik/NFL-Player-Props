@@ -1,6 +1,6 @@
 # NFL Player Props
 
-Updated: 2026-12-20 04:28 PM EST
+Updated: 2026-12-21 10:39 AM EST
 
 ## Zero-Overlap 5-Leg, 6-Leg, and 7-Leg Prop Parlays
 
@@ -20,15 +20,12 @@ Not enough distinct qualifying players to fill this ticket.
 
 Kickoff | Player | Prop | Odds | Projection | Edge | Hit estimate | Def. rank | Tier
 --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---
-Sun Dec 20 08:20 PM ET | T.J. Hockenson (MIN) | Over 43.5 receiving yards | -113 | 62.8 | +44.3% | 75.0% | 30 | TOP PRIORITY
-Sun Dec 20 08:20 PM ET | Jahmyr Gibbs (DET) | Over 79.5 rushing yards | -138 | 120.6 | +51.8% | 68.8% | 17 | TOP PRIORITY
-Sun Dec 20 08:20 PM ET | Jahmyr Gibbs (DET) | Over 25.5 receiving yards | -113 | 44.9 | +76.0% | 68.8% | 3 | TOP PRIORITY
-Sun Dec 20 08:20 PM ET | Kirk Cousins (MIN) | Over 248.5 passing yards | -113 | 290.1 | +16.7% | 66.7% | 31 | TOP PRIORITY
+Mon Dec 21 08:15 PM ET | Rashee Rice (KC) | Over 29.5 receiving yards | -154 | 43.7 | +48.2% | 64.3% | 27 | STRONG LEAN
 
 ## Live Odds & API Credit Audit
 
-- Target game date (Eastern): 2026-12-20.
+- Target game date (Eastern): 2026-12-21.
 - Event odds requests: 1; only unlocked games on the target Eastern date were requested.
-- API credits: x-requests-remaining: 17909, x-requests-used: 2091, x-requests-last: 7
+- API credits: x-requests-remaining: 17722, x-requests-used: 2278, x-requests-last: 7
 
 Projections are estimates, not guarantees. Only live, unlocked FanDuel overs are shown.
