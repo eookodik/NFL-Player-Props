@@ -1,6 +1,6 @@
 # NFL Player Props
 
-Updated: 2026-12-21 04:51 PM EST
+Updated: 2026-12-21 06:28 PM EST
 
 ## Zero-Overlap 5-Leg, 6-Leg, and 7-Leg Prop Parlays
 
@@ -26,6 +26,6 @@ Mon Dec 21 08:15 PM ET | Rashee Rice (KC) | Over 29.5 receiving yards | -154 | 4
 
 - Target game date (Eastern): 2026-12-21.
 - Event odds requests: 1; only unlocked games on the target Eastern date were requested.
-- API credits: x-requests-remaining: 17378, x-requests-used: 2622, x-requests-last: 7
+- API credits: x-requests-remaining: 17257, x-requests-used: 2743, x-requests-last: 7
 
 Projections are estimates, not guarantees. Only live, unlocked FanDuel overs are shown.
