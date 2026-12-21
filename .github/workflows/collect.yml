@@ -3,16 +3,12 @@ name: Collect NFL player props
 on:
   schedule:
     # Each Eastern time has a UTC candidate for daylight and standard time.
-    - cron: '30 20 * * 1,4'
-    - cron: '30 21 * * 1,4'
-    - cron: '0 14 * * 0,5,6'
-    - cron: '0 15 * * 0,5,6'
-    - cron: '30 19 * * 5,6'
-    - cron: '30 20 * * 5,6'
-    - cron: '15 19 * * 0'
-    - cron: '15 20 * * 0'
-    - cron: '45 19 * * *'
-    - cron: '45 20 * * *'
+    - cron: '0 14 * * *'
+    - cron: '0 15 * * *'
+    - cron: '30 17 * * *'
+    - cron: '30 18 * * *'
+    - cron: '0 22 * * *'
+    - cron: '0 23 * * *'
   workflow_dispatch:
 
 permissions:
@@ -48,16 +44,7 @@ jobs:
               while scheduled > now or (weekdays != "*" and str((scheduled.weekday() + 1) % 7) not in weekdays.split(",")):
                   scheduled -= timedelta(days=1)
               eastern = scheduled.astimezone(ZoneInfo("America/New_York"))
-              times = {
-                  0: {(16, 30)},             # Monday
-                  3: {(16, 30)},             # Thursday
-                  4: {(10, 0), (15, 30)},   # Friday
-                  5: {(10, 0), (15, 30)},   # Saturday
-                  6: {(10, 0), (15, 15)},   # Sunday
-              }
-              should_run = (eastern.hour, eastern.minute) == (15, 45) or (
-                  (eastern.hour, eastern.minute) in times.get(eastern.weekday(), set())
-              )
+              should_run = (eastern.hour, eastern.minute) in {(10, 0), (13, 30), (18, 0)}
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
               print(f"run={'true' if should_run else 'false'}", file=output)
           PY

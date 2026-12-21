@@ -443,19 +443,20 @@ class CollectionTests(unittest.TestCase):
 
 
 class WorkflowTests(unittest.TestCase):
-    def test_daily_afternoon_refresh_in_both_timezones(self):
+    def test_daily_runs_in_both_timezones(self):
         workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/collect.yml").read_text()
-        self.assertIn("cron: '45 19 * * *'", workflow)
-        self.assertIn("cron: '45 20 * * *'", workflow)
         script = textwrap.dedent(workflow.split("python3 - <<'PY'\n", 1)[1].split("\n          PY", 1)[0])
-        for date, correct_hour, wrong_hour in [("2026-07-07", 19, 20), ("2026-12-22", 20, 19)]:
-            for hour, expected in [(correct_hour, "true"), (wrong_hour, "false")]:
-                with self.subTest(date=date, hour=hour), TemporaryDirectory() as directory:
+        slots = {"summer": [(14, 0), (17, 30), (22, 0)], "winter": [(15, 0), (18, 30), (23, 0)]}
+        for season, date, other in [("summer", "2026-07-07", "winter"), ("winter", "2026-12-25", "summer")]:
+            for slot, expected in [(s, "true") for s in slots[season]] + [(s, "false") for s in slots[other]]:
+                hour, minute = slot
+                self.assertIn(f"cron: '{minute} {hour} * * *'", workflow)
+                with self.subTest(date=date, slot=slot), TemporaryDirectory() as directory:
                     output = Path(directory) / "output"
                     code = script.replace("datetime.now(timezone.utc)",
-                                          f"datetime.fromisoformat('{date}T{hour:02d}:45:00+00:00')")
+                                          f"datetime.fromisoformat('{date}T{hour:02d}:{minute:02d}:00+00:00')")
                     with patch.dict("os.environ", {"EVENT_NAME": "schedule",
-                                                  "SCHEDULE": f"45 {hour} * * *",
+                                                  "SCHEDULE": f"{minute} {hour} * * *",
                                                   "GITHUB_OUTPUT": str(output)}):
                         exec(code, {})
                     self.assertEqual(output.read_text().strip(), f"run={expected}")

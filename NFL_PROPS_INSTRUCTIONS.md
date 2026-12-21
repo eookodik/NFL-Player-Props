@@ -22,16 +22,9 @@ conflict before rerunning.
 
 ## Schedule
 
-Times are Eastern (America/New_York), year-round:
-
-| Day | Times |
-| --- | --- |
-| Monday | 4:30 PM |
-| Thursday | 4:30 PM |
-| Friday and Saturday | 10:00 AM, 3:30 PM |
-| Sunday | 10:00 AM, 3:15 PM |
-
-An additional refresh runs daily at 3:45 PM.
+The collector runs every day of the week at 10:00 AM, 1:30 PM and 6:00 PM
+Eastern (America/New_York), year-round, ahead of the Cross-Sport-Parlay-Builder
+syncs at 10:45 AM, 2:00 PM and 6:35 PM.
 
 UTC cron entries cover both standard and daylight time. A Python `zoneinfo`
 gate checks the scheduled UTC occurrence against the Eastern schedule, so only
