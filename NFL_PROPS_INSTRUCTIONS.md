@@ -105,6 +105,8 @@ players for later tickets.
 - WR receiving-yard lines of 69.5 or more are blocked (`RECEIVING_LINE_CAP`);
   lines above 49.5 require a confirmed `STARTER` quarterback and a game total
   of at least 44.5 (`QB_TOTAL_GATE`).
+- Tight end receiving-yard lines of 39.5 or more require a top-2 target rank
+  and at least 22% of the team's season targets (`TE_TARGET_SHARE`).
 - RB rushing-yard overs require at least 55% of the team's carries over its
   last 3 games (`LOW_CARRY_SHARE`).
 

@@ -235,6 +235,18 @@ class ProjectionTests(unittest.TestCase):
                 offer("player_rush_yds", 40)]}]}, data, {}, g, set(), 0, {}, NOW)[0]
             self.assertEqual("LOW_CARRY_SHARE" in row["guardrails"], blocked)
 
+    def test_tight_end_target_share_gate(self):
+        te = history("TE")
+        odds = {"bookmakers": [{"key": "fanduel", "markets": [offer("player_reception_yds", 40)]}]}
+        wrs = [te.assign(player_id=f"w{i}", player_display_name=f"W{i}", position="WR", targets=t)
+               for i, t in [(1, 9), (2, 8)]]
+        for data, blocked in [(te, False), (pd.concat([te] + wrs), True)]:
+            row = props.evaluate_event(event(), odds, data, {}, game(), set(), 0, {}, NOW)[0]
+            self.assertEqual("TE_TARGET_SHARE" in row["guardrails"], blocked)
+        odds["bookmakers"][0]["markets"] = [offer("player_reception_yds", 30)]
+        row = props.evaluate_event(event(), odds, pd.concat([te] + wrs), {}, game(), set(), 0, {}, NOW)[0]
+        self.assertNotIn("TE_TARGET_SHARE", row["guardrails"])
+
     def test_tickets_limit_pass_catchers_per_team_across_tickets(self):
         rows = [
             {"player_id": str(i), "team": str(i % 6), "edge_pct": 40 - i, "projection": 100 - i,

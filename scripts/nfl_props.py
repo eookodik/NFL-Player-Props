@@ -333,6 +333,16 @@ def carry_share(stats, player_id, team, games=3):
     return float(rows[rows["player_id"] == player_id]["carries"].sum() / total)
 
 
+def target_share_rank(stats, player_id, team):
+    rows = stats[stats["recent_team"] == team]
+    total = rows["targets"].sum()
+    if total <= 0:
+        return None, None
+    by_player = rows.groupby("player_id")["targets"].sum().sort_values(ascending=False, kind="stable")
+    mine = by_player.get(player_id, 0)
+    return float(mine / total), int((by_player > mine).sum()) + 1
+
+
 def volume_ok(history):
     position = history.iloc[-1]["position"]
     if position == "QB":
@@ -425,6 +435,10 @@ def evaluate_event(event, odds, stats, factors, game, injured, wind, snaps, now)
                         total = pd.to_numeric(game.get("total_line"), errors="coerce") if game is not None else np.nan
                         if qb_status != "STARTER" or pd.isna(total) or total < 44.5:
                             blocks.append("QB_TOTAL_GATE")
+                if player["position"] == "TE" and stat == "receiving_yards" and line >= 39.5:
+                    share, rank = target_share_rank(stats, player_id, team)
+                    if share is None or share < .22 or rank > 2:
+                        blocks.append("TE_TARGET_SHARE")
                 if player["position"] == "RB" and stat == "rushing_yards":
                     share = carry_share(stats, player_id, team)
                     if share is None or share < .55:
