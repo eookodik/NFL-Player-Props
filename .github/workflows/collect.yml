@@ -3,12 +3,12 @@ name: Collect NFL player props
 on:
   schedule:
     # Each Eastern time has a UTC candidate for daylight and standard time.
-    - cron: '0 14 * * *'
-    - cron: '0 15 * * *'
-    - cron: '30 17 * * *'
-    - cron: '30 18 * * *'
-    - cron: '0 22 * * *'
-    - cron: '0 23 * * *'
+    - cron: '13 14 * * *'
+    - cron: '13 15 * * *'
+    - cron: '43 17 * * *'
+    - cron: '43 18 * * *'
+    - cron: '13 22 * * *'
+    - cron: '13 23 * * *'
   workflow_dispatch:
 
 permissions:
@@ -44,7 +44,7 @@ jobs:
               while scheduled > now or (weekdays != "*" and str((scheduled.weekday() + 1) % 7) not in weekdays.split(",")):
                   scheduled -= timedelta(days=1)
               eastern = scheduled.astimezone(ZoneInfo("America/New_York"))
-              should_run = (eastern.hour, eastern.minute) in {(10, 0), (13, 30), (18, 0)}
+              should_run = (eastern.hour, eastern.minute) in {(10, 13), (13, 43), (18, 13)}
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
               print(f"run={'true' if should_run else 'false'}", file=output)
           PY
@@ -76,4 +76,19 @@ jobs:
           if ! git diff --cached --quiet -- results/README.md data/daily_props_log.csv; then
             git commit --only -m "Update NFL player props" -- results/README.md data/daily_props_log.csv
             git push
+          fi
+
+      - name: Notify Cross-Sport-Parlay-Builder
+        if: steps.schedule.outputs.run == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT || github.token }}
+          HAS_CROSS_REPO_TOKEN: ${{ secrets.GH_PAT != '' }}
+        run: |
+          if gh api --method POST repos/eookodik/Cross-Sport-Parlay-Builder/dispatches -f event_type=model-updated; then
+            echo "Cross-Sport-Parlay-Builder notified."
+          elif [ "$HAS_CROSS_REPO_TOKEN" = "true" ]; then
+            echo "::error::Failed to dispatch model-updated using GH_PAT."
+            exit 1
+          else
+            echo "::warning::Cross-repository dispatch failed with GITHUB_TOKEN; configure GH_PAT with access to Cross-Sport-Parlay-Builder."
           fi

@@ -7,7 +7,10 @@
 2. Obtain a key from [The Odds API](https://the-odds-api.com/) and add it under
    **Settings → Secrets and variables → Actions** as `ODDS_API_KEY`. The
    workflow exposes it to the collector. Never commit credentials.
-3. Use Python 3.12 and set `ODDS_API_KEY` in your local environment. Then run:
+3. Configure the optional `GH_PAT` Actions secret with a token that has
+   contents write access to `eookodik/Cross-Sport-Parlay-Builder` to enable
+   cross-repository dispatch.
+4. Use Python 3.12 and set `ODDS_API_KEY` in your local environment. Then run:
 
    ```sh
    python -m pip install -r requirements.txt
@@ -22,9 +25,8 @@ conflict before rerunning.
 
 ## Schedule
 
-The collector runs every day of the week at 10:00 AM, 1:30 PM and 6:00 PM
-Eastern (America/New_York), year-round, ahead of the Cross-Sport-Parlay-Builder
-syncs at 10:45 AM, 2:00 PM and 6:35 PM.
+The collector runs every day of the week at 10:13 AM, 1:43 PM and 6:13 PM
+Eastern (America/New_York), year-round.
 
 UTC cron entries cover both standard and daylight time. A Python `zoneinfo`
 gate checks the scheduled UTC occurrence against the Eastern schedule, so only
@@ -32,6 +34,13 @@ the appropriate seasonal candidate runs. GitHub may delay or drop scheduled
 jobs; the gate uses the scheduled time rather than requiring an on-time start.
 Use **Actions → Collect NFL player props → Run workflow** to run manually;
 manual runs bypass the time gate.
+
+After a successful collection and publication, including when output is
+unchanged, the workflow sends a `model-updated` repository dispatch to
+Cross-Sport-Parlay-Builder. It uses `GH_PAT` if configured, otherwise the
+repository's `GITHUB_TOKEN`. The default token generally cannot access another
+repository; failure without `GH_PAT` produces a warning, while a failed
+dispatch with `GH_PAT` fails the workflow.
 
 ## Projection and selection
 

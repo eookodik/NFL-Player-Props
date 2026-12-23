@@ -458,7 +458,7 @@ class WorkflowTests(unittest.TestCase):
     def test_daily_runs_in_both_timezones(self):
         workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/collect.yml").read_text()
         script = textwrap.dedent(workflow.split("python3 - <<'PY'\n", 1)[1].split("\n          PY", 1)[0])
-        slots = {"summer": [(14, 0), (17, 30), (22, 0)], "winter": [(15, 0), (18, 30), (23, 0)]}
+        slots = {"summer": [(14, 13), (17, 43), (22, 13)], "winter": [(15, 13), (18, 43), (23, 13)]}
         for season, date, other in [("summer", "2026-07-07", "winter"), ("winter", "2026-12-25", "summer")]:
             for slot, expected in [(s, "true") for s in slots[season]] + [(s, "false") for s in slots[other]]:
                 hour, minute = slot
