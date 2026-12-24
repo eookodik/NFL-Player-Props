@@ -1,6 +1,6 @@
 # NFL Player Props
 
-Updated: 2026-12-24 03:36 PM EST
+Updated: 2026-12-24 06:15 PM EST
 
 ## Zero-Overlap 5-Leg, 6-Leg, and 7-Leg Prop Parlays
 
@@ -28,6 +28,6 @@ Thu Dec 24 08:15 PM ET | C.J. Stroud (HOU) | Over 213.5 passing yards | -113 | 2
 
 - Target game date (Eastern): 2026-12-24.
 - Event odds requests: 1; only unlocked games on the target Eastern date were requested.
-- API credits: x-requests-remaining: 16210, x-requests-used: 3790, x-requests-last: 7
+- API credits: x-requests-remaining: 16120, x-requests-used: 3880, x-requests-last: 7
 
 Projections are estimates, not guarantees. Only live, unlocked FanDuel overs are shown.
