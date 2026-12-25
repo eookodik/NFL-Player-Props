@@ -619,39 +619,66 @@ def is_pass_catcher(row):
     return position in {"WR", "TE"} or (position == "RB" and row.get("stat") in RECEIVING_STATS)
 
 
-def build_tickets(rows, now):
-    used = set()
-    catchers = Counter()
-    tickets = []
+def pool_key(row):
+    return (-float(row.get("hit_probability") or 0), -float(row.get("edge_pct") or 0), str(row["player_id"]))
+
+
+def candidate_pool(rows, now):
     slate = target_game_date((r["kickoff"] for r in rows), now)
-    candidates = sorted(
-        (r for r in rows if r["tier"] in {"TOP PRIORITY", "STRONG LEAN"}
-         and r.get("stat") != ANYTIME_TD_STAT
-         and not lottery_line(r)
-         and (r.get("position") not in {"WR", "TE", "RB"} or r.get("role") in PRIMARY_ROLES)
+    return sorted(
+        (r for r in rows if r["tier"] in {"TOP PRIORITY", "STRONG LEAN", "LEAN"}
+         and (r.get("stat") == ANYTIME_TD_STAT or (
+             not lottery_line(r)
+             and (r.get("position") not in {"WR", "TE", "RB"} or r.get("role") in PRIMARY_ROLES)))
          and parse_time(r["kickoff"]) > now and parse_time(r["kickoff"]).astimezone(ET).date() == slate),
-        key=recommendation_key,
+        key=pool_key,
     )
+
+
+def build_tickets(rows, now):
+    """Return (target_size, ticket) pairs; ticket may be shorter than target on small slates."""
+    by_player = {}
+    for row in candidate_pool(rows, now):
+        by_player.setdefault(row["player_id"], []).append(row)
+    ranked = sorted(by_player, key=lambda pid: pool_key(by_player[pid][0]))
+    distinct = len(ranked)
+    max_uses = 1 if distinct >= 18 else 2
+    uses, stats_used, tickets = Counter(), {}, []
     for size in (5, 6, 7):
-        ticket, teams, local = [], Counter(), set()
-        catchers_here = Counter()
-        for row in candidates:
-            player_id = row["player_id"]
-            catcher = is_pass_catcher(row)
-            if player_id in used or player_id in local or teams[row["team"]] >= 2:
-                continue
-            if catcher and catchers[row["team"]] + catchers_here[row["team"]] >= 2:
-                continue
-            ticket.append(row)
-            local.add(player_id)
-            teams[row["team"]] += 1
-            catchers_here[row["team"]] += catcher
-            if len(ticket) == size:
+        legs = min(size, distinct)
+        if legs < 3:
+            continue
+        td_cap = 2 if size == 6 else legs
+        ticket, tds = [], 0
+        # Fresh players first, then reused ones, preserving hit-estimate rank.
+        for pass_players in ([p for p in ranked if uses[p] == 0], [p for p in ranked if 0 < uses[p] < max_uses]):
+            for pid in pass_players:
+                if len(ticket) == legs:
+                    break
+                options = by_player[pid]
+                row = next((r for r in options if r["stat"] not in stats_used.get(pid, set())), options[0])
+                is_td = row["stat"] == ANYTIME_TD_STAT
+                if is_td and tds >= td_cap:
+                    row = next((r for r in options if r["stat"] != ANYTIME_TD_STAT
+                                and r["stat"] not in stats_used.get(pid, set())), None) or \
+                        next((r for r in options if r["stat"] != ANYTIME_TD_STAT), None)
+                    if row is None:
+                        continue
+                    is_td = False
+                ticket.append(row)
+                tds += is_td
+            if len(ticket) == legs:
                 break
-        if len(ticket) == size:
-            tickets.append((size, ticket))
-            used.update(local)
-            catchers.update(catchers_here)
+        if len(ticket) != legs:
+            continue
+        # Reject a ticket identical to an earlier one (possible on very small slates).
+        ids = {r["player_id"] for r in ticket}
+        if any(ids == {r["player_id"] for r in t} for _, t in tickets):
+            continue
+        for row in ticket:
+            uses[row["player_id"]] += 1
+            stats_used.setdefault(row["player_id"], set()).add(row["stat"])
+        tickets.append((size, ticket))
     return tickets
 
 
@@ -726,16 +753,23 @@ def fmt_td(row):
 
 def render(rows, audit, now):
     lines = ["# NFL Player Props", "", f"Updated: {now.astimezone(ET):%Y-%m-%d %I:%M %p %Z}", "",
-             "## Zero-Overlap 5-Leg, 6-Leg, and 7-Leg Prop Parlays", ""]
+             "## High-Probability 5-Leg, 6-Leg, and 7-Leg Prop Parlays", ""]
     tickets = dict(build_tickets(rows, now))
-    for size, name in [(5, "Ticket 1: 5-Leg Core"), (6, "Ticket 2: 6-Leg Matchup"), (7, "Ticket 3: 7-Leg Max Payout")]:
-        lines += [f"### {name}", ""]
+    available = len({r["player_id"] for r in candidate_pool(rows, now)})
+    for size, name in [(5, "Core"), (6, "Matchup"), (7, "Max Payout")]:
+        number = {5: 1, 6: 2, 7: 3}[size]
         if size not in tickets:
-            lines += ["Not enough distinct qualifying players to fill this ticket.", ""]
-        else:
-            lines += ["Kickoff | Player | Prop | Odds | Projection | Edge | Hit estimate | Def. rank | Tier", "--- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---"]
-            lines += [fmt_leg(row) for row in sorted(tickets[size], key=lambda r: r["kickoff"])]
-            lines.append("")
+            lines += [f"### Ticket {number}: {size}-Leg {name}", "", "Not enough distinct qualifying players to fill this ticket.", ""]
+            continue
+        legs = len(tickets[size])
+        label = f"Ticket {number}: {legs}-Leg {name}"
+        if legs < size:
+            label += f" (Small-Slate Fallback — {available} distinct players available)"
+        lines += [f"### {label}", ""]
+        lines += ["Kickoff | Player | Prop | Odds | Projection | Edge | Hit estimate | Def. rank | Tier", "--- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---"]
+        lines += [fmt_td(row) if row["stat"] == ANYTIME_TD_STAT else fmt_leg(row)
+                  for row in sorted(tickets[size], key=lambda r: r["kickoff"])]
+        lines.append("")
     lines += ["## Top Individual Player Prop Plays", "", "Kickoff | Player | Prop | Odds | Projection | Edge | Hit estimate | Def. rank | Tier", "--- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---"]
     qualifying = sorted((r for r in rows if r["tier"] in {"TOP PRIORITY", "STRONG LEAN"} and r.get("stat") != ANYTIME_TD_STAT and not lottery_line(r) and parse_time(r["kickoff"]) > now), key=recommendation_key)
     lines += [fmt_leg(row) for row in qualifying] or ["No qualifying upcoming plays. | — | — | — | — | — | — | — | —"]
