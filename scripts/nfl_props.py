@@ -35,6 +35,9 @@ MARKETS = {
     "player_rush_yds_alternate": "rushing_yards",
     "player_reception_yds_alternate": "receiving_yards",
 }
+ANYTIME_TD_MARKET = "player_anytime_td"
+ANYTIME_TD_STAT = "anytime_td"
+TD_MIN_PROB, TD_MIN_EDGE, TD_MAX_ODDS = 0.42, 5.0, 250
 TEAMS = {
     "Arizona Cardinals": "ARI", "Atlanta Falcons": "ATL", "Baltimore Ravens": "BAL",
     "Buffalo Bills": "BUF", "Carolina Panthers": "CAR", "Chicago Bears": "CHI",
@@ -67,6 +70,7 @@ FIELDS = [
     "opponent", "position", "stat", "market", "line", "odds", "projection",
     "edge_pct", "hit_probability", "role", "qb_status", "tier", "guardrails",
     "snap_share", "defense_rank", "result", "actual",
+    "td_prob", "implied_prob", "prob_edge",
 ]
 ET = pytz.timezone("America/New_York")
 CUSHIONS = {
@@ -132,6 +136,9 @@ def load_stats(season, prior_seasons=()):
     stats = stats[stats["season_type"].isin(["REG", "POST"])].copy()
     for col in set(MARKETS.values()) | {"targets", "carries", "attempts"}:
         stats[col] = pd.to_numeric(stats[col], errors="coerce").fillna(0)
+    for col in ("rushing_tds", "receiving_tds"):
+        if col in stats:
+            stats[col] = pd.to_numeric(stats[col], errors="coerce").fillna(0)
     return stats
 
 
@@ -471,7 +478,140 @@ def evaluate_event(event, odds, stats, factors, game, injured, wind, snaps, now)
                     best[key] = row
                 elif qualifies == previous_qualifies and recommendation_key(row) < recommendation_key(best[key]):
                     best[key] = row
-    return list(best.values())
+    return list(best.values()) + evaluate_anytime_td(
+        event, odds, stats, players, roles, quarterbacks, game, injured, snaps, now)
+
+
+def implied_probability(odds):
+    odds = int(odds)
+    return abs(odds) / (abs(odds) + 100) if odds < 0 else 100 / (odds + 100)
+
+
+def anytime_td_tier(prob_edge, td_prob, blocks=()):
+    # Capped at STRONG LEAN: anytime TDs are never TOP PRIORITY.
+    if blocks:
+        return "PASS"
+    if prob_edge >= 8.0 and td_prob >= .50:
+        return "STRONG LEAN"
+    if prob_edge >= TD_MIN_EDGE and td_prob >= TD_MIN_PROB:
+        return "LEAN"
+    return "PASS"
+
+
+def td_defense(stats):
+    """Opponent TD-allowed rank to skill players (1 = fewest allowed), a red-zone/scoring defense proxy."""
+    if not {"rushing_tds", "receiving_tds"} <= set(stats.columns):
+        return {}
+    tds = stats.assign(tds=stats["rushing_tds"] + stats["receiving_tds"])
+    games = tds.groupby(["season", "week", "season_type", "opponent_team"], as_index=False)["tds"].sum()
+    means = games.groupby("opponent_team")["tds"].mean()
+    if means.empty or means.mean() <= 0:
+        return {}
+    ranks = means.rank(method="min")
+    return {team: (float(np.clip(value / means.mean(), .85, 1.15)), int(ranks[team])) for team, value in means.items()}
+
+
+def team_implied_total(game, team):
+    if game is None:
+        return None
+    spread = pd.to_numeric(game.get("spread_line"), errors="coerce")
+    total = pd.to_numeric(game.get("total_line"), errors="coerce")
+    if pd.isna(spread) or pd.isna(total):
+        return None
+    # nflverse spread_line is positive when the home team is favored.
+    team_spread = -spread if team == game["home_team"] else spread
+    return float((total - team_spread) / 2)
+
+
+def td_probability(history, stats, player_id, team, implied_total, defense):
+    """Return (td_prob, expected_tds, rushing_tds_per_game) for an anytime TD."""
+    games = max(len(history), 1)
+    scored = history["rushing_tds"] + history["receiving_tds"]
+    recent = scored.tail(4)
+    rate = .6 * scored.sum() / games + .4 * recent.mean()
+    carries = carry_share(stats, player_id, team) or 0.0
+    targets, _ = target_share_rank(stats, player_id, team)
+    usage = max(carries, targets or 0.0)
+    usage_factor = float(np.clip(1 + 1.5 * (usage - .15), .8, 1.4))
+    total_factor = float(np.clip(implied_total / 22.5, .8, 1.25)) if implied_total else 1.0
+    expected = rate * usage_factor * total_factor * defense[0]
+    return float(np.clip(1 - math.exp(-expected), .05, .75)), float(expected), float(history["rushing_tds"].sum() / games)
+
+
+def evaluate_anytime_td(event, odds, stats, players, roles, quarterbacks, game, injured, snaps, now):
+    if not {"rushing_tds", "receiving_tds"} <= set(stats.columns):
+        return []
+    defenses = td_defense(stats)
+    best = {}
+    for bookmaker in odds.get("bookmakers", []):
+        if bookmaker.get("key") != "fanduel":
+            continue
+        for market in bookmaker.get("markets", []):
+            if market.get("key") != ANYTIME_TD_MARKET:
+                continue
+            for offer in market.get("outcomes", []):
+                if offer.get("name") not in {"Yes", "Over"} or offer.get("point", .5) not in (.5, None):
+                    continue
+                matches = players.get(normalized(offer.get("description", "")), [])
+                if len(matches) != 1:
+                    continue
+                try:
+                    price = int(offer["price"])
+                except (KeyError, TypeError, ValueError):
+                    continue
+                if price > TD_MAX_ODDS:
+                    continue
+                player_id, history = matches[0]
+                if best.get(player_id, (None, -10**9))[1] >= price:
+                    continue
+                best[player_id] = (matches[0], price)
+    rows = []
+    for player_id, ((_, history), price) in best.items():
+        player = history.iloc[-1]
+        position, team = player["position"], player["recent_team"]
+        if position not in {"QB", "RB", "WR", "TE"}:
+            continue
+        opponent = TEAMS[event["away_team"]] if team == TEAMS[event["home_team"]] else TEAMS[event["home_team"]]
+        defense = defenses.get(opponent, (1.0, None))
+        td_prob, expected, rush_pg = td_probability(
+            history, stats, player_id, team, team_implied_total(game, team), defense)
+        if position == "QB" and rush_pg < .35 and (carry_share(stats, player_id, team) or 0) < .25:
+            continue
+        snap = snaps.get((normalized(player["player_display_name"]), team))
+        target_share, _ = target_share_rank(stats, player_id, team)
+        carries = carry_share(stats, player_id, team) or 0.0
+        if position != "QB" and (snap is None or snap < .45 or
+                                 ((target_share or 0) < .15 and carries < .15)):
+            continue
+        implied = implied_probability(price)
+        prob_edge = (td_prob - implied) * 100
+        if td_prob < TD_MIN_PROB or prob_edge < TD_MIN_EDGE:
+            continue
+        blocks = []
+        if injured is None:
+            blocks.append("INJURY_UNKNOWN")
+        elif normalized(player["player_display_name"]) in injured:
+            blocks.append("INJURY_OUT")
+        if game is None:
+            blocks.append("MATCHUP_UNKNOWN")
+        if parse_time(event["commence_time"]) <= now:
+            blocks.append("GAME_LOCK")
+        rows.append({
+            "event_id": event["id"], "kickoff": event["commence_time"],
+            "season": int(game["season"]) if game is not None else int(player["season"]),
+            "week": int(game["week"]) if game is not None else "",
+            "player_id": player_id, "player": player["player_display_name"],
+            "team": team, "opponent": opponent, "position": position,
+            "stat": ANYTIME_TD_STAT, "market": ANYTIME_TD_MARKET, "line": 0.5, "odds": price,
+            "projection": round(expected, 3), "edge_pct": round(prob_edge, 2),
+            "hit_probability": round(td_prob, 4), "role": roles.get(player_id, ""),
+            "qb_status": quarterbacks[team], "tier": anytime_td_tier(prob_edge, td_prob, blocks),
+            "guardrails": ";".join(blocks),
+            "snap_share": round(snap, 3) if snap is not None else "",
+            "defense_rank": defense[1] or "", "result": "PENDING", "actual": "",
+            "td_prob": round(td_prob, 4), "implied_prob": round(implied, 4), "prob_edge": round(prob_edge, 2),
+        })
+    return rows
 
 
 def is_pass_catcher(row):
@@ -486,6 +626,7 @@ def build_tickets(rows, now):
     slate = target_game_date((r["kickoff"] for r in rows), now)
     candidates = sorted(
         (r for r in rows if r["tier"] in {"TOP PRIORITY", "STRONG LEAN"}
+         and r.get("stat") != ANYTIME_TD_STAT
          and not lottery_line(r)
          and (r.get("position") not in {"WR", "TE", "RB"} or r.get("role") in PRIMARY_ROLES)
          and parse_time(r["kickoff"]) > now and parse_time(r["kickoff"]).astimezone(ET).date() == slate),
@@ -534,6 +675,11 @@ def grade_log(rows, stats, schedule, now):
                        (stats["week"] == int(row["week"])) & (stats["opponent_team"] == row["opponent"])]
         if len(actual) != 1:
             continue
+        if row["stat"] == ANYTIME_TD_STAT:
+            value = float(actual.iloc[0]["rushing_tds"] + actual.iloc[0]["receiving_tds"])
+            row["actual"] = value
+            row["result"] = "WIN" if value > 0 else "LOSS"
+            continue
         value, line = float(actual.iloc[0][row["stat"]]), float(row["line"])
         row["actual"] = value
         row["result"] = "WIN" if value > line else "LOSS" if value < line else "PUSH"
@@ -570,6 +716,14 @@ def fmt_leg(row):
     return f"{kickoff} | {name} ({row['team']}) | Over {row['line']} {row['stat'].replace('_', ' ')} | {int(row['odds']):+d} | {float(row['projection']):.1f} | {float(row['edge_pct']):+.1f}% | {float(row['hit_probability']):.1%} | {row.get('defense_rank') or '—'} | {row['tier']}"
 
 
+def fmt_td(row):
+    kickoff = parse_time(row["kickoff"]).astimezone(ET).strftime("%a %b %d %I:%M %p ET")
+    name = str(row["player"]).replace("|", "\\|")
+    return (f"{kickoff} | {name} ({row['team']}) | Anytime TD | {int(row['odds']):+d} | "
+            f"{float(row['projection']):.2f} | {float(row['edge_pct']):+.1f}% | "
+            f"{float(row['hit_probability']):.1%} | {row.get('defense_rank') or '—'} | {row['tier']}")
+
+
 def render(rows, audit, now):
     lines = ["# NFL Player Props", "", f"Updated: {now.astimezone(ET):%Y-%m-%d %I:%M %p %Z}", "",
              "## Zero-Overlap 5-Leg, 6-Leg, and 7-Leg Prop Parlays", ""]
@@ -583,8 +737,12 @@ def render(rows, audit, now):
             lines += [fmt_leg(row) for row in sorted(tickets[size], key=lambda r: r["kickoff"])]
             lines.append("")
     lines += ["## Top Individual Player Prop Plays", "", "Kickoff | Player | Prop | Odds | Projection | Edge | Hit estimate | Def. rank | Tier", "--- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---"]
-    qualifying = sorted((r for r in rows if r["tier"] in {"TOP PRIORITY", "STRONG LEAN"} and not lottery_line(r) and parse_time(r["kickoff"]) > now), key=recommendation_key)
+    qualifying = sorted((r for r in rows if r["tier"] in {"TOP PRIORITY", "STRONG LEAN"} and r.get("stat") != ANYTIME_TD_STAT and not lottery_line(r) and parse_time(r["kickoff"]) > now), key=recommendation_key)
     lines += [fmt_leg(row) for row in qualifying] or ["No qualifying upcoming plays. | — | — | — | — | — | — | — | —"]
+    lines += ["", "### Anytime Touchdown Scorer Plays", "", "Kickoff | Player | Prop | Odds | Expected TD | Prob Edge | Hit estimate | Def. rank | Tier", "--- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---"]
+    tds = sorted((r for r in rows if r.get("stat") == ANYTIME_TD_STAT and r["tier"] in {"LEAN", "STRONG LEAN"}
+                  and parse_time(r["kickoff"]) > now), key=lambda r: -float(r["prob_edge"]))
+    lines += [fmt_td(row) for row in tds] or ["No qualifying upcoming plays. | — | — | — | — | — | — | — | —"]
     lines += ["", "## Live Odds & API Credit Audit", ""]
     lines += [f"- {item}" for item in audit]
     lines += ["", "Projections are estimates, not guarantees. Only live, unlocked FanDuel overs are shown.", ""]
@@ -652,7 +810,7 @@ def main():
                 try:
                     response = get(ODDS_URL + f"/events/{event['id']}/odds", params={
                         "apiKey": key, "regions": "us", "bookmakers": "fanduel",
-                        "markets": ",".join(MARKETS), "oddsFormat": "american",
+                        "markets": ",".join([*MARKETS, ANYTIME_TD_MARKET]), "oddsFormat": "american",
                     })
                     credits.update({k: response.headers[k] for k in ("x-requests-remaining", "x-requests-used", "x-requests-last") if k in response.headers})
                     rows.extend(evaluate_event(event, response.json(), stats, factors, game, injured, wind, snap, now_utc()))
