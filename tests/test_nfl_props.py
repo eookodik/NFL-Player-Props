@@ -474,5 +474,44 @@ class WorkflowTests(unittest.TestCase):
                     self.assertEqual(output.read_text().strip(), f"run={expected}")
 
 
+class AnytimeTdTests(unittest.TestCase):
+    def setUp(self):
+        self.stats = history("RB").assign(rushing_tds=1, receiving_tds=0)
+        self.game = pd.Series({"season": 2026, "week": 9, "home_team": "PHI", "away_team": "DAL",
+                               "spread_line": 7, "total_line": 50})
+        self.odds = lambda price, name="Yes": {"bookmakers": [{"key": "fanduel", "markets": [
+            {"key": "player_anytime_td", "outcomes": [
+                {"name": name, "description": "Test Player", "price": price}]}]}]}
+        self.run_td = lambda odds, snaps={("testplayer", "PHI"): .8}: props.evaluate_event(
+            event(), odds, self.stats, {}, self.game, set(), 0.0, snaps, NOW)
+
+    def test_implied_probability_and_tiers(self):
+        self.assertAlmostEqual(props.implied_probability(-150), .6)
+        self.assertAlmostEqual(props.implied_probability(150), .4)
+        self.assertEqual(props.anytime_td_tier(8, .5), "STRONG LEAN")
+        self.assertEqual(props.anytime_td_tier(7.9, .6), "LEAN")
+        self.assertEqual(props.anytime_td_tier(9, .41), "PASS")
+
+    def test_row_uses_probability_edge_and_never_top_priority(self):
+        row = self.run_td(self.odds(150))[0]
+        self.assertEqual(row["stat"], "anytime_td")
+        self.assertAlmostEqual(row["prob_edge"], (row["td_prob"] - .4) * 100, places=1)
+        self.assertLessEqual(row["td_prob"], .75)
+        self.assertIn(row["tier"], {"LEAN", "STRONG LEAN"})
+        self.assertEqual(props.build_tickets([row], NOW), [])
+        self.assertNotIn("Anytime TD", props.render([row], [], NOW).split("## Top Individual")[1].split("### Anytime")[0])
+        self.assertIn("Anytime TD", props.render([row], [], NOW).split("### Anytime")[1])
+
+    def test_guardrails(self):
+        self.assertEqual(self.run_td(self.odds(300)), [])
+        self.assertEqual(self.run_td(self.odds(-400)), [])
+        self.assertEqual(self.run_td(self.odds(150), {("testplayer", "PHI"): .3}), [])
+        self.assertEqual(self.run_td(self.odds(150), {}), [])
+        self.stats["position"] = "QB"
+        self.stats["rushing_tds"] = 0
+        self.stats["carries"] = 1
+        self.assertEqual(self.run_td(self.odds(150)), [])
+
+
 if __name__ == "__main__":
     unittest.main()
