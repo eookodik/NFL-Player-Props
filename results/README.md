@@ -1,6 +1,6 @@
 # NFL Player Props
 
-Updated: 2026-12-28 09:05 PM EST
+Updated: 2026-12-28 11:39 PM EST
 
 ## High-Probability 5-Leg, 6-Leg, and 7-Leg Prop Parlays
 
@@ -32,6 +32,6 @@ No qualifying upcoming plays. | — | — | — | — | — | — | — | —
 
 - Target game date (Eastern): 2026-12-28.
 - Event odds requests: 0; only unlocked games on the target Eastern date were requested.
-- API credits: x-requests-remaining: 14018, x-requests-used: 5982, x-requests-last: 0
+- API credits: x-requests-remaining: 13928, x-requests-used: 6072, x-requests-last: 0
 
 Projections are estimates, not guarantees. Only live, unlocked FanDuel overs are shown.
