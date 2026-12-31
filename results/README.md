@@ -1,6 +1,6 @@
 # NFL Player Props
 
-Updated: 2026-12-31 04:12 PM EST
+Updated: 2026-12-31 04:21 PM EST
 
 ## High-Probability 5-Leg, 6-Leg, and 7-Leg Prop Parlays
 
@@ -73,6 +73,6 @@ Proj. is expected touchdowns; Edge is probability vs. price.
 - Target game date (Eastern): 2026-12-31.
 - FanDuel did not list player_pass_attempts_alternate for event be268ce293cf4fad1c0c867a3ca4c257.
 - Event odds requests: 1; only unlocked games on the target Eastern date were requested.
-- API credits: x-requests-remaining: 11388, x-requests-used: 8612, x-requests-last: 9
+- API credits: x-requests-remaining: 11362, x-requests-used: 8638, x-requests-last: 9
 
 Projections are estimates, not guarantees. Only live, unlocked FanDuel overs are shown.
