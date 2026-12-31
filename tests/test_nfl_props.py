@@ -110,60 +110,46 @@ class ProjectionTests(unittest.TestCase):
         data["receiving_yards"] = [20, 40, 60, 80]
         self.assertEqual(props.hit_probability(data, "receiving_yards", 50, 50), .5)
         self.assertEqual(props.hit_probability(data, "receiving_yards", 70, 50), .625)
-        self.assertEqual(props.tier(30, 20, "receiving_yards", [], .6199), "LEAN")
-        self.assertEqual(props.tier(30, 20, "receiving_yards", [], .62), "TOP PRIORITY")
+        for score, expected in [(57.99, "PASS"), (58, "LEAN"), (65, "STRONG LEAN"),
+                                (75, "TOP PRIORITY")]:
+            self.assertEqual(props.score_tier(score), expected)
 
     def test_volume_and_tier_boundaries(self):
         self.assertTrue(props.volume_ok(history("RB")))
         low = history("WR")
         low["targets"] = 3.49
         self.assertFalse(props.volume_ok(low))
-        for edge, expected in [(5.99, "PASS"), (6, "LEAN"), (10, "STRONG LEAN"), (15, "TOP PRIORITY")]:
-            self.assertEqual(props.tier(edge, 40, "passing_yards", []), expected)
-        self.assertEqual(props.tier(30, 40, "passing_yards", ["INJURY_OUT"]), "PASS")
+        for score, expected in [(57.99, "PASS"), (58, "LEAN"), (65, "STRONG LEAN"), (75, "TOP PRIORITY")]:
+            self.assertEqual(props.score_tier(score), expected)
 
-    def test_raw_cushion_boundaries_and_percentage_guardrails(self):
-        for stat, low, high in [
-            ("passing_yards", 22, 32), ("rushing_yards", 11, 16),
-            ("receiving_yards", 11, 16), ("receptions", 1.2, 1.8),
-        ]:
-            with self.subTest(stat=stat):
-                self.assertEqual(props.tier(30, low - .001, stat, []), "LEAN")
-                self.assertEqual(props.tier(30, low, stat, []), "STRONG LEAN")
-                self.assertEqual(props.tier(30, high - .001, stat, []), "STRONG LEAN")
-                self.assertEqual(props.tier(30, high, stat, []), "TOP PRIORITY")
-                self.assertEqual(props.tier(9.99, high, stat, []), "LEAN")
-                self.assertEqual(props.tier(14.99, high, stat, []), "STRONG LEAN")
-        self.assertEqual(props.tier(30, 5.3 - 3.5, "receptions", []), "TOP PRIORITY")
+    def test_composite_score_combines_probability_price_and_usage(self):
+        baseline = props.composite_score(.7, -110, 0)
+        self.assertGreater(props.composite_score(.8, -110, 0), baseline)
+        self.assertGreater(props.composite_score(.7, 150, 0), baseline)
+        self.assertGreater(props.composite_score(.7, -110, 20), baseline)
+        self.assertEqual(props.score_tier(baseline), "STRONG LEAN")
 
-    def test_yardage_line_floors_apply_to_main_and_alternates(self):
+    def test_all_positive_yardage_lines_are_evaluated(self):
         for market in ("player_rush_yds", "player_rush_yds_alternate",
                        "player_reception_yds", "player_reception_yds_alternate"):
-            for position in ("QB", "RB"):
-                minimum = 15.5 if position == "QB" and "rush" in market else 12.5
-                for line in (0.5, 4.5, minimum - .1, minimum):
-                    with self.subTest(market=market, position=position, line=line):
-                        odds = {"bookmakers": [{"key": "fanduel", "markets": [offer(market, line)]}]}
-                        rows = props.evaluate_event(event(), odds, history(position), {}, game(), set(), 0, {}, NOW)
-                        self.assertEqual(bool(rows), line >= minimum)
-
-    def test_offer_tiers_require_raw_cushion_for_main_and_alternates(self):
-        for market, line, minimum, priority in [
-            ("player_pass_yds", 100, 22, 32),
-            ("player_pass_yds_alternate", 100, 22, 32),
-            ("player_rush_yds", 20, 11, 16),
-            ("player_rush_yds_alternate", 20, 11, 16),
-            ("player_reception_yds", 20, 11, 16),
-            ("player_reception_yds_alternate", 20, 11, 16),
-            ("player_receptions", 3.5, 1.2, 1.8),
-        ]:
-            for cushion, expected in [(minimum - .01, "LEAN"), (minimum, "STRONG LEAN"),
-                                      (priority, "TOP PRIORITY")]:
-                with self.subTest(market=market, cushion=cushion):
+            for line in (0.5, 4.5, 12.4, 15.5):
+                with self.subTest(market=market, line=line):
                     odds = {"bookmakers": [{"key": "fanduel", "markets": [offer(market, line)]}]}
-                    with patch.object(props, "projection", return_value=line + cushion):
-                        rows = props.evaluate_event(event(), odds, history(), {}, game(), set(), 0, {}, NOW)
-                    self.assertEqual(rows[0]["tier"], expected)
+                    rows = props.evaluate_event(event(), odds, history("RB"), {}, game(), set(), 0, {}, NOW)
+                    self.assertEqual(len(rows), 1)
+                    self.assertEqual(rows[0]["line"], line)
+
+    def test_valid_offers_are_retained_without_deduplication(self):
+        markets = [
+            offer("player_pass_yds", 100),
+            offer("player_pass_yds_alternate", 150),
+            offer("player_pass_yds_alternate", 200),
+        ]
+        rows = props.evaluate_event(
+            event(), {"bookmakers": [{"key": "fanduel", "markets": markets}]},
+            history(), {}, game(), set(), 0, {}, NOW)
+        self.assertEqual([row["line"] for row in rows], [100, 150, 200])
+        self.assertTrue(all(row["tier"] == props.score_tier(row["composite_score"]) for row in rows))
 
     def test_defense_rank_and_capped_allowance(self):
         data = pd.concat([history().assign(opponent_team="DAL", passing_yards=100),
@@ -182,67 +168,65 @@ class ProjectionTests(unittest.TestCase):
             offer("player_pass_yds_alternate", 195, -110),
         ]}]}
         rows = props.evaluate_event(event(), odds, history(), {}, game(), set(), 0, {}, NOW)
-        self.assertEqual(len(rows), 1)
-        self.assertEqual(rows[0]["line"], 190)
-        self.assertEqual(rows[0]["tier"], "STRONG LEAN")
-        for injured, wind, at, flag in [(None, 0, NOW, "INJURY_UNKNOWN"),
-                                        ({"testplayer"}, 0, NOW, "INJURY_OUT"),
-                                        (set(), None, NOW, "WEATHER_UNKNOWN"),
-                                        (set(), 0, NOW + timedelta(hours=2), "GAME_LOCK")]:
-            row = props.evaluate_event(event(), odds, history(), {}, game(), injured, wind, {}, at)[0]
-            self.assertEqual(row["tier"], "PASS")
+        self.assertEqual([row["line"] for row in rows], [190, 150, 100, 195])
+        for injured, wind, flag in [(None, 0, "INJURY_UNKNOWN"),
+                                    ({"testplayer"}, 0, "INJURY_OUT"),
+                                    (set(), None, "WEATHER_UNKNOWN")]:
+            row = props.evaluate_event(event(), odds, history(), {}, game(), injured, wind, {}, NOW)[0]
             self.assertIn(flag, row["guardrails"])
+            self.assertEqual(row["tier"], props.score_tier(row["composite_score"]))
+        self.assertEqual(props.evaluate_event(
+            event(), odds, history(), {}, game(), set(), 0, {}, NOW + timedelta(hours=2)), [])
 
     def test_preferred_baselines_and_lottery_exclusion(self):
         data = history("WR")
         markets = [offer("player_reception_yds_alternate", line) for line in (30, 49.5, 99.5)]
         odds = {"bookmakers": [{"key": "fanduel", "markets": markets}]}
         rows = props.evaluate_event(event(), odds, data, {}, game(), set(), 0, {}, NOW)
-        self.assertEqual(rows[0]["line"], 49.5)
-        self.assertEqual(rows[0]["role"], "WR1")
-        self.assertGreaterEqual(rows[0]["hit_probability"], .62)
+        self.assertEqual([row["line"] for row in rows], [30, 49.5, 99.5])
+        self.assertEqual(rows[1]["role"], "WR1")
+        self.assertLess(props.recommendation_key(rows[1])[0], props.recommendation_key(rows[0])[0])
+        self.assertTrue(props.lottery_line(rows[2]))
+        self.assertFalse(props.lottery_line(rows[1]))
         odds["bookmakers"][0]["markets"] = [offer("player_reception_yds", 99.5)]
         row = props.evaluate_event(event(), odds, data, {}, game(), set(), 0, {}, NOW)[0]
-        self.assertNotIn(row["tier"], {"TOP PRIORITY", "STRONG LEAN"})
+        self.assertTrue(props.lottery_line(row))
+        self.assertEqual(row["tier"], props.score_tier(row["composite_score"]))
 
-    def test_primary_target_qb_total_and_carry_share_gates(self):
+    def test_removed_role_and_matchup_gates_do_not_veto_offers(self):
         wr = history("WR")
         g = game()
-        row = props.evaluate_event(event(), {"bookmakers": [{"key": "fanduel", "markets": [
-            offer("player_reception_yds_alternate", 59.5)]}]}, wr, {}, g, set(), 0, {}, NOW)[0]
-        self.assertIn("QB_TOTAL_GATE", row["guardrails"])
+        odds = {"bookmakers": [{"key": "fanduel", "markets": [
+            offer("player_reception_yds_alternate", 59.5)]}]}
+        row = props.evaluate_event(event(), odds, wr, {}, g, set(), 0, {}, NOW)[0]
+        self.assertNotIn("QB_TOTAL_GATE", row["guardrails"])
         qb = history("QB").assign(player_id="q1", player_display_name="QB One")
         both = pd.concat([wr, qb])
         g["home_qb_id"] = "q1"
-        low = g.copy()
-        low["total_line"] = 44
-        for gm, flag in [(g, ""), (low, "QB_TOTAL_GATE")]:
-            row = props.evaluate_event(event(), {"bookmakers": [{"key": "fanduel", "markets": [
-                offer("player_reception_yds_alternate", 59.5)]}]}, both, {}, gm, set(), 0, {}, NOW)[0]
-            self.assertEqual("QB_TOTAL_GATE" in row["guardrails"], bool(flag))
-        row = props.evaluate_event(event(), {"bookmakers": [{"key": "fanduel", "markets": [
-            offer("player_reception_yds_alternate", 79.5)]}]}, both, {}, g, set(), 0, {}, NOW)[0]
-        self.assertIn("RECEIVING_LINE_CAP", row["guardrails"])
+        g["total_line"] = 44
+        row = props.evaluate_event(event(), odds, both, {}, g, set(), 0, {}, NOW)[0]
+        self.assertEqual(row["line"], 59.5)
+        self.assertNotIn("RECEIVING_LINE_CAP", row["guardrails"])
         wr3 = pd.concat([wr, wr.assign(player_id="w2", player_display_name="W2", targets=9),
                          wr.assign(player_id="w3", player_display_name="W3", targets=8)])
         row = props.evaluate_event(event(), {"bookmakers": [{"key": "fanduel", "markets": [
             offer("player_reception_yds", 40)]}]}, wr3, {}, g, set(), 0, {}, NOW)[0]
-        self.assertIn("NON_PRIMARY_ROLE", row["guardrails"])
+        self.assertNotIn("NON_PRIMARY_ROLE", row["guardrails"])
         rb = history("RB")
         split = pd.concat([rb, rb.assign(player_id="r2", player_display_name="R2", carries=15)])
-        for data, blocked in [(rb, False), (split, True)]:
+        for data in (rb, split):
             row = props.evaluate_event(event(), {"bookmakers": [{"key": "fanduel", "markets": [
                 offer("player_rush_yds", 40)]}]}, data, {}, g, set(), 0, {}, NOW)[0]
-            self.assertEqual("LOW_CARRY_SHARE" in row["guardrails"], blocked)
+            self.assertNotIn("LOW_CARRY_SHARE", row["guardrails"])
 
-    def test_tight_end_target_share_gate(self):
+    def test_tight_end_target_share_does_not_veto_offer(self):
         te = history("TE")
         odds = {"bookmakers": [{"key": "fanduel", "markets": [offer("player_reception_yds", 40)]}]}
         wrs = [te.assign(player_id=f"w{i}", player_display_name=f"W{i}", position="WR", targets=t)
                for i, t in [(1, 9), (2, 8)]]
-        for data, blocked in [(te, False), (pd.concat([te] + wrs), True)]:
+        for data in (te, pd.concat([te] + wrs)):
             row = props.evaluate_event(event(), odds, data, {}, game(), set(), 0, {}, NOW)[0]
-            self.assertEqual("TE_TARGET_SHARE" in row["guardrails"], blocked)
+            self.assertNotIn("TE_TARGET_SHARE", row["guardrails"])
         odds["bookmakers"][0]["markets"] = [offer("player_reception_yds", 30)]
         row = props.evaluate_event(event(), odds, pd.concat([te] + wrs), {}, game(), set(), 0, {}, NOW)[0]
         self.assertNotIn("TE_TARGET_SHARE", row["guardrails"])
@@ -267,7 +251,7 @@ class ProjectionTests(unittest.TestCase):
         odds = {"bookmakers": [{"key": "fanduel", "markets": [offer("player_reception_yds", 49.5)]}]}
         row = props.evaluate_event(event(), odds, data, {}, game(), set(), 0, {}, NOW)[0]
         self.assertLess(row["hit_probability"], .62)
-        self.assertEqual(row["tier"], "LEAN")
+        self.assertEqual(row["tier"], props.score_tier(row["composite_score"]))
 
     def test_postseason_history_uses_latest_team(self):
         data = history().assign(recent_team="DAL", week=18)
@@ -407,6 +391,8 @@ class CollectionTests(unittest.TestCase):
                  patch.object(props, "load_stats", return_value=history()), \
                  patch.object(props, "load_schedule", return_value=schedule), \
                  patch.object(props, "load_snaps", return_value={}), \
+                 patch.object(props, "load_usage", return_value=None), \
+                 patch.object(props, "available_optional_markets", return_value={"player_pass_attempts_alternate"}), \
                  patch.object(props, "injuries", return_value=set()), \
                  patch.object(props, "wind_for", return_value=0), \
                  patch.object(props, "get", side_effect=responses) as get, \
@@ -414,6 +400,7 @@ class CollectionTests(unittest.TestCase):
                 self.assertEqual(props.main(), 0)
                 self.assertEqual(get.call_count, 2)
                 self.assertIn("/events/47/odds", get.call_args_list[1].args[0])
+                self.assertIn("player_pass_attempts_alternate", get.call_args_list[1].kwargs["params"]["markets"])
                 self.assertIn("Test Player", props.REPORT.read_text())
                 self.assertIn("x-requests-remaining: 43", props.REPORT.read_text())
 
@@ -427,6 +414,8 @@ class CollectionTests(unittest.TestCase):
                  patch.object(props, "load_stats", return_value=history()), \
                  patch.object(props, "load_schedule", return_value=schedule), \
                  patch.object(props, "load_snaps", return_value={}), \
+                 patch.object(props, "load_usage", return_value=None), \
+                 patch.object(props, "available_optional_markets", return_value=set()), \
                  patch.object(props, "injuries", return_value=set()), \
                  patch.object(props, "get", return_value=Mock(headers={}, json=Mock(return_value=events))) as get, \
                  patch.dict("os.environ", {"ODDS_API_KEY": "test-key"}):
@@ -446,6 +435,8 @@ class CollectionTests(unittest.TestCase):
                  patch.object(props, "load_stats", return_value=history()), \
                  patch.object(props, "load_schedule", return_value=schedule), \
                  patch.object(props, "load_snaps", return_value={}), \
+                 patch.object(props, "load_usage", return_value=None), \
+                 patch.object(props, "available_optional_markets", return_value=set()), \
                  patch.object(props, "injuries", return_value=set()), \
                  patch.object(props, "wind_for", return_value=0), \
                  patch.object(props, "get", side_effect=responses) as get, \
@@ -488,29 +479,29 @@ class AnytimeTdTests(unittest.TestCase):
     def test_implied_probability_and_tiers(self):
         self.assertAlmostEqual(props.implied_probability(-150), .6)
         self.assertAlmostEqual(props.implied_probability(150), .4)
-        self.assertEqual(props.anytime_td_tier(8, .5), "STRONG LEAN")
-        self.assertEqual(props.anytime_td_tier(7.9, .6), "LEAN")
-        self.assertEqual(props.anytime_td_tier(9, .41), "PASS")
+        for score, expected in [(57.99, "PASS"), (58, "LEAN"), (65, "STRONG LEAN"),
+                                (75, "TOP PRIORITY")]:
+            self.assertEqual(props.score_tier(score), expected)
 
     def test_row_uses_probability_edge_and_never_top_priority(self):
         row = self.run_td(self.odds(150))[0]
         self.assertEqual(row["stat"], "anytime_td")
         self.assertAlmostEqual(row["prob_edge"], (row["td_prob"] - .4) * 100, places=1)
-        self.assertLessEqual(row["td_prob"], .75)
-        self.assertIn(row["tier"], {"LEAN", "STRONG LEAN"})
+        self.assertEqual(row["tier"], props.score_tier(row["composite_score"]))
         self.assertEqual(props.build_tickets([row], NOW), [])
         self.assertNotIn("Anytime TD", props.render([row], [], NOW).split("## Top Individual")[1].split("### Anytime")[0])
         self.assertIn("Anytime TD", props.render([row], [], NOW).split("### Anytime")[1])
 
     def test_guardrails(self):
-        self.assertEqual(self.run_td(self.odds(300)), [])
+        row = self.run_td(self.odds(300))[0]
+        self.assertEqual(row["odds"], 300)
         self.assertEqual(self.run_td(self.odds(-400)), [])
-        self.assertEqual(self.run_td(self.odds(150), {("testplayer", "PHI"): .3}), [])
-        self.assertEqual(self.run_td(self.odds(150), {}), [])
+        self.assertEqual(len(self.run_td(self.odds(150), {("testplayer", "PHI"): .3})), 1)
+        self.assertEqual(len(self.run_td(self.odds(150), {})), 1)
         self.stats["position"] = "QB"
         self.stats["rushing_tds"] = 0
         self.stats["carries"] = 1
-        self.assertEqual(self.run_td(self.odds(150)), [])
+        self.assertEqual(len(self.run_td(self.odds(150))), 1)
 
 
 if __name__ == "__main__":
