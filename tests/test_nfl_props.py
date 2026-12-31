@@ -115,10 +115,11 @@ class ProjectionTests(unittest.TestCase):
             self.assertEqual(props.score_tier(score), expected)
 
     def test_volume_and_tier_boundaries(self):
-        self.assertTrue(props.volume_ok(history("RB")))
-        low = history("WR")
-        low["targets"] = 3.49
-        self.assertFalse(props.volume_ok(low))
+        rb = history("RB")
+        self.assertTrue(props.volume_ok(rb, rb, {}))
+        low = history("WR").assign(targets=1)
+        team = pd.concat([low, low.assign(player_id="other", targets=9)])
+        self.assertFalse(props.volume_ok(low, team, {}))
         for score, expected in [(57.99, "PASS"), (58, "LEAN"), (65, "STRONG LEAN"), (75, "TOP PRIORITY")]:
             self.assertEqual(props.score_tier(score), expected)
 

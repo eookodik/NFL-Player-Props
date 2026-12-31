@@ -97,22 +97,114 @@ class CompositeTests(unittest.TestCase):
         self.assertEqual(shares[("PHI", "p1")], .5)
         delta, reason = props.usage_delta(history("WR"), "p1", "PHI", "receptions", 20, (rates, shares))
         self.assertGreater(delta, 0)
-        self.assertIn("red-zone share 50%", reason)
+        self.assertIn("50% red-zone", reason)
 
-    def test_tables_use_hit_bands_and_chronological_score_order(self):
+    def test_tables_use_score_bands_and_chronological_score_order(self):
         odds = {"bookmakers": [{"key": "fanduel", "markets": [offer("player_pass_yds", 100)]}]}
         row = props.evaluate_event(event(), odds, history(), {}, game(), set(), 0, {}, NOW)[0]
-        rows = [dict(row, player="later", kickoff=event(2)["commence_time"], hit_probability=.8, composite_score=99),
-                dict(row, player="first", hit_probability=.8, composite_score=70),
-                dict(row, player="best", hit_probability=.8, composite_score=90),
-                dict(row, player="second band", hit_probability=.70, composite_score=60)]
+        rows = [dict(row, player_id="later", player="later", kickoff=event(2)["commence_time"], hit_probability=.5, composite_score=99),
+                dict(row, player_id="first", player="first", hit_probability=.5, composite_score=75),
+                dict(row, player_id="best", player="best", hit_probability=.5, composite_score=90),
+                dict(row, player_id="strong", player="strong", hit_probability=.8, composite_score=74.99),
+                dict(row, player_id="strong_min", player="strong_min", composite_score=65),
+                dict(row, player_id="lean", player="lean", hit_probability=.8, composite_score=64.99),
+                dict(row, player_id="minimum", player="minimum", composite_score=58),
+                dict(row, player_id="excluded", player="excluded", composite_score=57.99)]
         report = props.render(rows, [], NOW)
         section = report.split("### TOP PRIORITY")[1].split("### STRONG LEAN")[0]
         self.assertLess(section.index("best"), section.index("first"))
         self.assertLess(section.index("first"), section.index("later"))
-        self.assertNotIn("second band", section)
-        self.assertIn("second band", report.split("### STRONG LEAN")[1])
+        self.assertNotIn("strong", section)
+        self.assertIn("strong", report.split("### STRONG LEAN")[1].split("### LEAN /")[0])
+        self.assertIn("strong_min", report.split("### STRONG LEAN")[1].split("### LEAN /")[0])
+        self.assertIn("lean", report.split("### LEAN /")[1].split("### Anytime")[0])
+        self.assertIn("minimum", report.split("### LEAN /")[1].split("### Anytime")[0])
+        self.assertNotIn("excluded", report.split("## Top Individual Player Prop Plays")[1])
         self.assertIn("Reason", section)
+
+
+class SelectionTests(unittest.TestCase):
+    def test_usage_floors_and_missing_data(self):
+        for position in ("WR", "TE"):
+            player = history(position).assign(targets=12)
+            teammate = player.assign(player_id="other", targets=88)
+            stats = pd.concat([player, teammate])
+            self.assertTrue(props.volume_ok(player, stats, {}))
+            below = player.assign(targets=11.99)
+            stats = pd.concat([below, teammate])
+            self.assertFalse(props.volume_ok(below, stats, {}))
+            self.assertFalse(props.volume_ok(below, stats, {("testplayer", "PHI"): .549}))
+            self.assertTrue(props.volume_ok(below, stats, {("testplayer", "PHI"): .55}))
+            self.assertFalse(props.volume_ok(player.iloc[:2], stats, {("testplayer", "PHI"): 1}))
+            self.assertFalse(props.volume_ok(below, stats.assign(targets=float("nan")), {}))
+
+        rb = history("RB").assign(carries=5, receptions=3)
+        self.assertTrue(props.volume_ok(rb, rb, {}))
+        rb["receptions"] = 2.99
+        self.assertFalse(props.volume_ok(rb, rb, {("testplayer", "PHI"): .349}))
+        self.assertTrue(props.volume_ok(rb, rb, {("testplayer", "PHI"): .35}))
+        rb["receptions"] = float("nan")
+        self.assertFalse(props.volume_ok(rb, rb, {}))
+        qb = history().assign(attempts=15)
+        self.assertTrue(props.volume_ok(qb, qb, {}))
+        qb["attempts"] = 14.99
+        self.assertFalse(props.volume_ok(qb, qb, {}))
+        qb.loc[qb.index[0], "attempts"] = float("nan")
+        self.assertFalse(props.volume_ok(qb, qb, {}))
+
+    def test_target_share_uses_games_played_with_current_team(self):
+        player = history("WR").iloc[:3].assign(targets=12)
+        teammate = history("WR").assign(player_id="other", targets=88)
+        extra = teammate.iloc[:1].assign(week=5, targets=1000)
+        stats = pd.concat([player, teammate, extra])
+        self.assertTrue(props.volume_ok(player, stats, {}))
+
+    def test_ineligible_players_never_reach_stat_or_touchdown_scoring(self):
+        low = history("WR").assign(targets=1, rushing_tds=1, receiving_tds=1)
+        teammate = low.assign(player_id="other", player_display_name="Other", targets=99)
+        odds = {"bookmakers": [{"key": "fanduel", "markets": [
+            offer("player_reception_yds", 10),
+            {"key": "player_anytime_td", "outcomes": [
+                {"name": "Yes", "description": "Test Player", "price": 300}]}]}]}
+        with patch.object(props, "composite_score", wraps=props.composite_score) as score:
+            rows = props.evaluate_event(event(), odds, pd.concat([low, teammate]), {}, game(),
+                                        set(), 0, {("testplayer", "PHI"): .2}, NOW)
+        self.assertEqual(rows, [])
+        score.assert_not_called()
+        rows = props.evaluate_event(event(), odds, pd.concat([low, teammate]), {}, game(),
+                                    set(), 0, {("testplayer", "PHI"): .55}, NOW)
+        self.assertEqual({row["stat"] for row in rows}, {"receiving_yards", "anytime_td"})
+
+    def test_usage_filter_does_not_resolve_ambiguous_names(self):
+        eligible = history("QB")
+        backup = eligible.assign(player_id="backup", attempts=1)
+        odds = {"bookmakers": [{"key": "fanduel", "markets": [offer("player_pass_yds", 100)]}]}
+        self.assertEqual(props.evaluate_event(event(), odds, pd.concat([eligible, backup]), {},
+                                              game(), set(), 0, {}, NOW), [])
+
+    def test_best_score_per_player_stat_for_report_and_tickets(self):
+        odds = {"bookmakers": [{"key": "fanduel", "markets": [offer("player_pass_yds", 100)]}]}
+        row = props.evaluate_event(event(), odds, history(), {}, game(), set(), 0, {}, NOW)[0]
+        low = dict(row, line=100, composite_score=65, hit_probability=.9, tier="STRONG LEAN")
+        best = dict(row, line=150, composite_score=75, hit_probability=.65, tier="TOP PRIORITY",
+                    market="player_pass_yds_alternate", reason="33% tgt share;\n63% pass rate")
+        duplicate = dict(best)
+        other_market = dict(best, stat="attempts", market="player_pass_attempts", line=20)
+        others = [dict(best, player_id=str(i), player=f"Player {i}") for i in range(4)]
+        rows = [low, best, duplicate, other_market, *others]
+        chosen = props.best_player_markets(rows)
+        self.assertEqual(sum(r["player_id"] == "p1" for r in chosen), 2)
+        self.assertIn(best, chosen)
+        self.assertNotIn(low, props.candidate_pool(rows, NOW))
+        ticket = props.build_tickets(rows, NOW)[0][1]
+        self.assertEqual(next(r for r in ticket if r["player_id"] == "p1")["line"], 150)
+        report = props.render(rows, [], NOW)
+        individual = report.split("## Top Individual Player Prop Plays")[1].split("### Anytime")[0]
+        self.assertEqual(individual.count("O 150 passing yards"), 5)
+        self.assertNotIn("O 100 passing yards", individual)
+        self.assertIn("O 20 passing attempts", individual)
+        self.assertIn("33%&nbsp;tgt&nbsp;share;&nbsp;63%&nbsp;pass&nbsp;rate", individual)
+        self.assertTrue(all("\n" not in props.fmt_reason(r) for r in rows))
 
 
 if __name__ == "__main__":
