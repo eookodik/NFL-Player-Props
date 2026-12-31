@@ -39,7 +39,9 @@ class CompositeTests(unittest.TestCase):
                    offer("player_pass_attempts_alternate", 22, -110),
                    offer("player_pass_yds_alternate", 1, -221),
                    offer("player_pass_yds_alternate", 2, -220),
-                   offer("player_pass_yds", 150, 300)]
+                   offer("player_pass_yds", 150, 250),
+                   offer("player_pass_yds", 160, 251),
+                   offer("player_pass_yds", 170, 1500)]
         odds = {"bookmakers": [{"key": "fanduel", "markets": markets}]}
         rows = props.evaluate_event(event(), odds, history(), {}, game(), None, None, {}, NOW)
         self.assertEqual([(r["stat"], r["line"]) for r in rows],
@@ -59,11 +61,11 @@ class CompositeTests(unittest.TestCase):
     def test_touchdown_offers_use_same_price_and_score_rules(self):
         data = history("RB").assign(rushing_tds=1, receiving_tds=0)
         offers = [{"name": "Yes", "description": "Test Player", "price": price}
-                  for price in (-221, -220, 300)]
+                  for price in (-221, -220, 250, 520)]
         odds = {"bookmakers": [{"key": "fanduel", "markets": [
             {"key": "player_anytime_td", "outcomes": offers}]}]}
         row = props.evaluate_event(event(), odds, data, {}, game(), None, 0, {}, NOW)[0]
-        self.assertEqual(row["odds"], 300)
+        self.assertEqual(row["odds"], 250)
         self.assertEqual(row["tier"], props.score_tier(row["composite_score"]))
         self.assertIn("INJURY_UNKNOWN", row["guardrails"])
 
@@ -165,7 +167,7 @@ class SelectionTests(unittest.TestCase):
         odds = {"bookmakers": [{"key": "fanduel", "markets": [
             offer("player_reception_yds", 10),
             {"key": "player_anytime_td", "outcomes": [
-                {"name": "Yes", "description": "Test Player", "price": 300}]}]}]}
+                {"name": "Yes", "description": "Test Player", "price": 250}]}]}]}
         with patch.object(props, "composite_score", wraps=props.composite_score) as score:
             rows = props.evaluate_event(event(), odds, pd.concat([low, teammate]), {}, game(),
                                         set(), 0, {("testplayer", "PHI"): .2}, NOW)
@@ -200,11 +202,40 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual(next(r for r in ticket if r["player_id"] == "p1")["line"], 150)
         report = props.render(rows, [], NOW)
         individual = report.split("## Top Individual Player Prop Plays")[1].split("### Anytime")[0]
-        self.assertEqual(individual.count("O 150 passing yards"), 5)
-        self.assertNotIn("O 100 passing yards", individual)
-        self.assertIn("O 20 passing attempts", individual)
-        self.assertIn("33%&nbsp;tgt&nbsp;share;&nbsp;63%&nbsp;pass&nbsp;rate", individual)
-        self.assertTrue(all("\n" not in props.fmt_reason(r) for r in rows))
+        self.assertEqual(individual.count("O 150 Pass Yds"), 5)
+        self.assertNotIn("O 100 Pass Yds", individual)
+        self.assertIn("O 20 Pass Att", individual)
+        self.assertIn("<sub>33% tgt", individual)
+
+    def test_negative_edge_and_longshots_never_reach_tables_or_tickets(self):
+        base = {"team": "BAL", "stat": "receiving_yards", "line": 24.5, "odds": -146, "projection": 34.8,
+                "edge_pct": 42, "hit_probability": .7, "composite_score": 74.99, "tier": "STRONG LEAN",
+                "kickoff": "2027-01-01T01:16:00+00:00", "reason": "def #32"}
+        rows = [dict(base, player_id=str(i), player=f"Good Player{i}") for i in range(3)]
+        rows += [dict(base, player_id=name, player=f"Bad {name}", **change) for name, change in [
+            ("Longshot", {"odds": 520}), ("Level", {"projection": 24.5}), ("Under", {"projection": 20}),
+            ("Priced", {"stat": "anytime_td", "line": .5, "projection": .9, "edge_pct": -1, "prob_edge": -1})]]
+        # A higher-scoring unplayable line must not hide the same player's playable one.
+        rows.append(dict(rows[0], line=99.5, odds=1500, composite_score=90))
+        report = props.render(rows, [], NOW).replace("<sub>", "").replace("</sub>", "")
+        self.assertNotIn("+1500", report)
+        self.assertEqual({r["player_id"] for _, t in props.build_tickets(rows, NOW) for r in t}, {"0", "1", "2"})
+        self.assertIn("12/31 8:16p | G. Player0 (BAL) | O 24.5 Rec Yds | -146 | 34.8 | +42% | 70% | — | 74 | STRONG | def #32",
+                      report)
+
+    def test_reason_is_capped(self):
+        full = "33% tgt share; 15% red-zone; 63% pass rate; def #23"
+        for reason, flags, expected in [
+                (full, "", "33% tgt; #23"),
+                ("8% tgt share; 50% red-zone; def #12", "", "50% RZ; #12"),
+                ("63% pass rate; def #24", "", "63% pass; #24"),
+                ("def #32; missing pass", "", "def #32"),
+                ("Usage data unavailable", "", "—"),
+                (full, "INJURY_UNKNOWN;INJURY_OUT;WEATHER_UNKNOWN", "OUT,INJ?,WX?"),
+                (full, "INJURY_UNKNOWN;HIGH_WIND;MATCHUP_UNKNOWN", "INJ?,WIND,GM?")]:
+            text = props.fmt_reason({"reason": reason, "guardrails": flags})
+            self.assertEqual(text, expected)
+            self.assertLessEqual(len(text), 14)
 
 
 if __name__ == "__main__":

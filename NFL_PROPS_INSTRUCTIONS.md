@@ -16,9 +16,12 @@ anytime touchdowns, plus alternate yardage markets. It discovers alternate
 reception and passing-attempt markets for each event and requests them only
 when FanDuel lists them. Failed discovery is reported and those optional
 markets are omitted. It retains
-only offers at -220 or better. The API returns complete markets, so worse
-prices can be received but are discarded before scoring, logging or display.
-The API does not expose a server-side price filter.
+only offers priced from -220 to +250. The API returns complete markets, so
+prices outside that range can be received but are discarded before scoring,
+logging or display. The API does not expose a server-side price filter.
+Report tables and parlay tickets also require a projection above the line;
+anytime TDs additionally require a positive probability edge. This is applied
+before choosing each player's best line.
 
 The collector uses current-season nflverse weekly player game logs, schedule
 and play-by-play, plus ESPN injury reports and Open-Meteo wind forecasts.
@@ -64,8 +67,12 @@ and 58–under 65. They sort by kickoff Eastern, then score descending. Each
 player has at most one displayed line per stat market, selected by highest
 composite score across main and alternate offers; tickets use the same
 selection. Edge in the individual tables is the projection-to-line percentage;
-score uses probability edge instead. Reasons are compact and non-wrapping;
-on narrow screens the table may scroll horizontally.
+score uses probability edge instead. Cells use short formats (`12/31 8:16p`,
+`M. Andrews (BAL)`, `O 24.5 Rec Yds`, `TOP`/`STRONG`/`LEAN`). Reason is at
+most 14 characters: the larger target or red-zone share (pass rate if neither)
+and defense rank, with warnings (`OUT`, `LOCK`, `INJ?`, `WIND`, `WX?`, `GM?`)
+replacing usage. Cells use `<sub>` text and may wrap on narrow screens. Phone
+widths are still narrower than an 11-column table and can scroll.
 
 ## Logging and failures
 

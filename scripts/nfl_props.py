@@ -44,6 +44,14 @@ OPTIONAL_MARKETS = {
 }
 ANYTIME_TD_MARKET = "player_anytime_td"
 ANYTIME_TD_STAT = "anytime_td"
+MIN_ODDS, MAX_ODDS = -220, 250
+STAT_LABELS = {"passing_yards": "Pass Yds", "rushing_yards": "Rush Yds",
+               "receiving_yards": "Rec Yds", "receptions": "Recs", "attempts": "Pass Att"}
+TIER_LABELS = {"TOP PRIORITY": "TOP", "STRONG LEAN": "STRONG"}
+# Ordered by severity so the most important warnings survive the Reason cap.
+WARNING_LABELS = {"INJURY_OUT": "OUT", "GAME_LOCK": "LOCK", "INJURY_UNKNOWN": "INJ?",
+                  "HIGH_WIND": "WIND", "WEATHER_UNKNOWN": "WX?", "MATCHUP_UNKNOWN": "GM?"}
+REASON_WIDTH = 14
 TEAMS = {
     "Arizona Cardinals": "ARI", "Atlanta Falcons": "ATL", "Baltimore Ravens": "BAL",
     "Buffalo Bills": "BUF", "Carolina Panthers": "CAR", "Chicago Bears": "CHI",
@@ -513,7 +521,7 @@ def evaluate_event(event, odds, stats, factors, game, injured, wind, snaps, now,
                     line, price = float(offer["point"]), int(offer["price"])
                 except (KeyError, TypeError, ValueError):
                     continue
-                if not math.isfinite(line) or line <= 0 or not (-220 <= price <= -100 or price >= 100):
+                if not math.isfinite(line) or line <= 0 or not playable_price(price):
                     continue
                 player_id, history = matches[0]
                 player = history.iloc[-1]
@@ -559,6 +567,18 @@ def evaluate_event(event, odds, stats, factors, game, injured, wind, snaps, now,
                 rows.append(row)
     return rows + evaluate_anytime_td(
         event, odds, stats, players, roles, quarterbacks, game, injured, snaps, now, usage)
+
+
+def playable_price(price):
+    return MIN_ODDS <= price <= -100 or 100 <= price <= MAX_ODDS
+
+
+def playable(row):
+    """Whether a row may appear in a report table or parlay ticket."""
+    if not playable_price(int(row["odds"])) or float(row["projection"]) <= float(row["line"]):
+        return False
+    # A touchdown projection can clear 0.5 while still losing to the price.
+    return row.get("stat") != ANYTIME_TD_STAT or float(row["edge_pct"]) > 0
 
 
 def implied_probability(odds):
@@ -629,7 +649,7 @@ def evaluate_anytime_td(event, odds, stats, players, roles, quarterbacks, game, 
                     price = int(offer["price"])
                 except (KeyError, TypeError, ValueError):
                     continue
-                if not (-220 <= price <= -100 or price >= 100):
+                if not playable_price(price):
                     continue
                 player_id, history = matches[0]
                 if best.get(player_id, (None, -10**9))[1] >= price:
@@ -701,7 +721,7 @@ def best_player_markets(rows):
 def candidate_pool(rows, now):
     slate = target_game_date((r["kickoff"] for r in rows), now)
     return sorted(
-        (r for r in best_player_markets(r for r in rows if parse_time(r["kickoff"]) > now)
+        (r for r in best_player_markets(r for r in rows if parse_time(r["kickoff"]) > now and playable(r))
          if r["tier"] in {"TOP PRIORITY", "STRONG LEAN", "LEAN"}
          and (r.get("stat") == ANYTIME_TD_STAT or (
              not lottery_line(r)
@@ -817,38 +837,68 @@ def write_log(rows):
         writer.writerows(rows)
 
 
+def table_row(cells):
+    # <sub> is the only font shrinking GitHub Markdown allows in table cells.
+    return " | ".join(f"<sub>{cell}</sub>" for cell in cells)
+
+
+def fmt_player(name):
+    first, _, last = " ".join(str(name).split()).partition(" ")
+    return f"{first[0]}. {last}" if last else first
+
+
 def fmt_leg(row):
-    kickoff = parse_time(row["kickoff"]).astimezone(ET).strftime("%m/%d %I:%M%p")
-    name = str(row["player"]).replace("|", "\\|")
-    reason = fmt_reason(row)
-    score = row.get("composite_score", "")
-    label = "passing attempts" if row["stat"] == "attempts" else row["stat"].replace("_", " ")
-    prop = "Anytime TD" if row["stat"] == ANYTIME_TD_STAT else f"O {row['line']} {label}"
-    return f"{kickoff} | {name} ({row['team']}) | {prop} | {int(row['odds']):+d} | {float(row['projection']):.1f} | {float(row['edge_pct']):+.1f}% | {float(row['hit_probability']):.1%} | {row.get('defense_rank') or '—'} | {score} | {row['tier']} | {reason}"
-
-
-def fmt_td(row):
-    kickoff = parse_time(row["kickoff"]).astimezone(ET).strftime("%m/%d %I:%M%p")
-    name = str(row["player"]).replace("|", "\\|")
-    reason = fmt_reason(row)
-    return (f"{kickoff} | {name} ({row['team']}) | Anytime TD | {int(row['odds']):+d} | "
-            f"{float(row['projection']):.2f} | {float(row['edge_pct']):+.1f}% | "
-            f"{float(row['hit_probability']):.1%} | {row.get('defense_rank') or '—'} | "
-            f"{row.get('composite_score', '')} | {row['tier']} | {reason}")
+    kickoff = parse_time(row["kickoff"]).astimezone(ET)
+    when = f"{kickoff.month}/{kickoff.day} {kickoff.hour % 12 or 12}:{kickoff:%M}{'a' if kickoff.hour < 12 else 'p'}"
+    name = fmt_player(row["player"]).replace("|", "\\|")
+    is_td = row["stat"] == ANYTIME_TD_STAT
+    prop = "Anytime TD" if is_td else f"O {float(row['line']):g} {STAT_LABELS.get(row['stat'], row['stat'])}"
+    score = row.get("composite_score")
+    # Truncate so a displayed score never crosses into a higher tier band.
+    score = "—" if score in (None, "") else int(float(score))
+    return table_row([
+        when, f"{name} ({row['team']})", prop, f"{int(row['odds']):+d}",
+        f"{float(row['projection']):.{2 if is_td else 1}f}", f"{float(row['edge_pct']):+.0f}%",
+        f"{float(row['hit_probability']):.0%}", row.get("defense_rank") or "—", score,
+        TIER_LABELS.get(row["tier"], row["tier"]), fmt_reason(row),
+    ])
 
 
 def fmt_reason(row):
-    reason = " ".join(str(row.get("reason") or "—").split())
-    if row.get("guardrails"):
-        reason += "; " + " ".join(str(row["guardrails"]).replace(";", ", ").split())
-    return (html.escape(reason).replace("|", "&#124;").replace(" ", "&nbsp;")
-            .replace("-", "&#8209;").replace("/", "/&#8288;"))
+    """Summarize usage (or warnings) and defense rank in at most REASON_WIDTH characters."""
+    reason = str(row.get("reason") or "")
+    flags = str(row.get("guardrails") or "").split(";")
+    warnings = [label for flag, label in WARNING_LABELS.items() if flag in flags]
+    if warnings:
+        parts = warnings
+    else:
+        shares = [(int(value), label) for pattern, label in (("tgt share", "tgt"), ("red-zone", "RZ"))
+                  for value in re.findall(rf"(\d+)% {pattern}", reason)]
+        if shares:
+            value, label = max(shares, key=lambda share: share[0])
+            parts = [f"{value}% {label}"]
+        else:
+            parts = [f"{value}% pass" for value in re.findall(r"(\d+)% pass rate", reason)]
+    text = ""
+    for part in parts:
+        candidate = f"{text},{part}" if text else part
+        if len(candidate) <= REASON_WIDTH:
+            text = candidate
+    rank = re.search(r"def #(\d+)", reason)
+    if rank:
+        candidate = f"{text}; #{rank[1]}" if text else f"def #{rank[1]}"
+        if len(candidate) <= REASON_WIDTH:
+            text = candidate
+    return html.escape(text or "—")
 
 
 def render(rows, audit, now):
-    rows = best_player_markets(r for r in rows if parse_time(r["kickoff"]) > now)
+    rows = best_player_markets(r for r in rows if parse_time(r["kickoff"]) > now and playable(r))
     lines = ["# NFL Player Props", "", f"Updated: {now.astimezone(ET):%Y-%m-%d %I:%M %p %Z}", "",
              "## High-Probability 5-Leg, 6-Leg, and 7-Leg Prop Parlays", ""]
+    header = [table_row("Kickoff Player Prop Odds Proj. Edge Hit Def Score Tier Reason".split()),
+              "--- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- | ---"]
+    empty = table_row(["None"] + ["—"] * 10)
     tickets = dict(build_tickets(rows, now))
     available = len({r["player_id"] for r in candidate_pool(rows, now)})
     for size, name in [(5, "Core"), (6, "Matchup"), (7, "Max Payout")]:
@@ -861,13 +911,13 @@ def render(rows, audit, now):
         if legs < size:
             label += f" (Small-Slate Fallback — {available} distinct players available)"
         lines += [f"### {label}", ""]
-        lines += ["Kickoff ET | Player | Prop | Odds | Proj. | Edge | Hit | Def. | Score | Tier | Reason", "--- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- | ---"]
+        lines += header
         lines += [fmt_leg(row)
                   for row in sorted(tickets[size], key=lambda r: r["kickoff"])]
         lines.append("")
-    lines += ["## Top Individual Player Prop Plays", "", "Tables group composite scores. Edge is projection vs. line.", ""]
-    header = ["Kickoff ET | Player | Prop | Odds | Proj. | Edge | Hit | Def. | Score | Tier | Reason",
-              "--- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- | ---"]
+    lines += ["## Top Individual Player Prop Plays", "",
+              "Kickoff is Eastern. Tables group composite scores. Edge is projection vs. line. "
+              "Reason: top usage share or warning, then opponent defense rank.", ""]
     for title, low, high in [("TOP PRIORITY Props (Composite Score >= 75)", 75, float("inf")),
                               ("STRONG LEAN Props (Composite Score 65–74)", 65, 75),
                               ("LEAN / Starter Value Props (Composite Score 58–64)", 58, 65)]:
@@ -876,12 +926,12 @@ def render(rows, audit, now):
             (r for r in rows if r.get("stat") != ANYTIME_TD_STAT and low <= float(r.get("composite_score") or 0) < high
              and parse_time(r["kickoff"]) > now),
             key=lambda r: (parse_time(r["kickoff"]), -float(r.get("composite_score") or 0)))
-        lines += [fmt_leg(row) for row in qualifying] or ["No qualifying upcoming plays. | — | — | — | — | — | — | — | — | — | —"]
+        lines += [fmt_leg(row) for row in qualifying] or [empty]
         lines.append("")
-    lines += ["", "### Anytime Touchdown Scorer Plays", "", "Kickoff ET | Player | Prop | Odds | Exp. TD | Prob. edge | Hit | Def. | Score | Tier | Reason", "--- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- | ---"]
+    lines += ["", "### Anytime Touchdown Scorer Plays", "", "Proj. is expected touchdowns; Edge is probability vs. price.", ""] + header
     tds = sorted((r for r in rows if r.get("stat") == ANYTIME_TD_STAT and r["tier"] in {"LEAN", "STRONG LEAN", "TOP PRIORITY"}
                   and parse_time(r["kickoff"]) > now), key=lambda r: -float(r["prob_edge"]))
-    lines += [fmt_td(row) for row in tds] or ["No qualifying upcoming plays. | — | — | — | — | — | — | — | — | — | —"]
+    lines += [fmt_leg(row) for row in tds] or [empty]
     lines += ["", "## Live Odds & API Credit Audit", ""]
     lines += [f"- {item}" for item in audit]
     lines += ["", "Projections are estimates, not guarantees. Only live, unlocked FanDuel overs are shown.", ""]
