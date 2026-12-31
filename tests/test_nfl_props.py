@@ -234,7 +234,7 @@ class ProjectionTests(unittest.TestCase):
 
     def test_tickets_limit_pass_catchers_per_team_across_tickets(self):
         rows = [
-            {"player_id": str(i), "team": str(i % 6), "edge_pct": 40 - i, "projection": 100 - i,
+            {"player_id": str(i), "team": str(i % 6), "edge_pct": 40 - i, "projection": 100 - i, "odds": -110,
              "line": 10, "stat": "receiving_yards", "position": "WR", "role": "WR1",
              "tier": "TOP PRIORITY", "kickoff": event()["commence_time"]}
             for i in range(18)
@@ -271,7 +271,7 @@ class ProjectionTests(unittest.TestCase):
 class TicketTests(unittest.TestCase):
     def test_tickets_rank_preferred_lines_by_probability_and_exclude_lottery(self):
         rows = [
-            {"player_id": str(i), "team": str(i), "edge_pct": 40,
+            {"player_id": str(i), "team": str(i), "edge_pct": 40, "odds": -110,
              "projection": 120, "line": 30, "stat": "receiving_yards",
              "market": "player_reception_yds_alternate", "role": "WR1",
              "hit_probability": .7, "tier": "TOP PRIORITY",
@@ -288,7 +288,7 @@ class TicketTests(unittest.TestCase):
 
     def test_distinct_players_across_tickets_and_team_limits(self):
         rows = [
-            {"player_id": str(i), "team": str(i % 6), "edge_pct": 40 - i,
+            {"player_id": str(i), "team": str(i % 6), "edge_pct": 40 - i, "odds": -110,
              "projection": 100 - i, "line": 10,
              "tier": "TOP PRIORITY", "kickoff": event()["commence_time"]}
             for i in range(18)
@@ -302,7 +302,7 @@ class TicketTests(unittest.TestCase):
             self.assertLessEqual(max(sum(r["team"] == team for r in ticket) for team in {r["team"] for r in ticket}), 2)
 
     def test_small_slate_and_started_games(self):
-        rows = [{"player_id": str(i), "team": str(i % 4), "edge_pct": 20,
+        rows = [{"player_id": str(i), "team": str(i % 4), "edge_pct": 20, "odds": -110,
                  "projection": 50, "line": 20,
                  "tier": "STRONG LEAN", "kickoff": event()["commence_time"]} for i in range(11)]
         rows.append(dict(rows[0], player_id="locked", kickoff=event(-1)["commence_time"]))
@@ -313,7 +313,7 @@ class TicketTests(unittest.TestCase):
     def test_slate_and_raw_cushion_ranking(self):
         saturday = datetime(2026, 12, 19, 23, tzinfo=timezone.utc)
         rows = [
-            {"player_id": str(i), "team": str(i), "edge_pct": 100 - i,
+            {"player_id": str(i), "team": str(i), "edge_pct": 100 - i, "odds": -110,
              "projection": 40 + i, "line": 20, "tier": "TOP PRIORITY",
              "kickoff": "2026-12-20T01:00:00+00:00"}
             for i in range(6)
@@ -402,7 +402,7 @@ class CollectionTests(unittest.TestCase):
                 self.assertEqual(get.call_count, 2)
                 self.assertIn("/events/47/odds", get.call_args_list[1].args[0])
                 self.assertIn("player_pass_attempts_alternate", get.call_args_list[1].kwargs["params"]["markets"])
-                self.assertIn("Test Player", props.REPORT.read_text())
+                self.assertIn("T. Player", props.REPORT.read_text())
                 self.assertIn("x-requests-remaining: 43", props.REPORT.read_text())
 
     def test_collection_does_not_advance_when_todays_games_started(self):
@@ -494,8 +494,9 @@ class AnytimeTdTests(unittest.TestCase):
         self.assertIn("Anytime TD", props.render([row], [], NOW).split("### Anytime")[1])
 
     def test_guardrails(self):
-        row = self.run_td(self.odds(300))[0]
-        self.assertEqual(row["odds"], 300)
+        row = self.run_td(self.odds(250))[0]
+        self.assertEqual(row["odds"], 250)
+        self.assertEqual(self.run_td(self.odds(251)), [])
         self.assertEqual(self.run_td(self.odds(-400)), [])
         self.assertEqual(len(self.run_td(self.odds(150), {("testplayer", "PHI"): .3})), 1)
         self.assertEqual(len(self.run_td(self.odds(150), {})), 1)
