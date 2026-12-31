@@ -1,6 +1,6 @@
 # NFL Player Props
 
-Updated: 2026-12-30 04:16 PM EST
+Updated: 2026-12-30 07:04 PM EST
 
 ## High-Probability 5-Leg, 6-Leg, and 7-Leg Prop Parlays
 
@@ -10,9 +10,9 @@ Kickoff | Player | Prop | Odds | Projection | Edge | Hit estimate | Def. rank | 
 --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---
 Thu Dec 31 08:16 PM ET | Jacoby Brissett (BAL) | Over 236.5 passing yards | -114 | 267.6 | +13.2% | 66.7% | 25 | STRONG LEAN
 Thu Dec 31 08:16 PM ET | Mark Andrews (BAL) | Over 3.5 receptions | +114 | 4.2 | +20.2% | 63.2% | 27 | LEAN
-Thu Dec 31 08:16 PM ET | Tee Higgins (CIN) | Anytime TD | -115 | 0.97 | +8.4% | 61.9% | 15 | STRONG LEAN
+Thu Dec 31 08:16 PM ET | Tee Higgins (CIN) | Anytime TD | -120 | 0.97 | +7.4% | 61.9% | 15 | LEAN
 Thu Dec 31 08:16 PM ET | Derrick Henry (BAL) | Anytime TD | +120 | 0.91 | +14.1% | 59.6% | 12 | STRONG LEAN
-Thu Dec 31 08:16 PM ET | Chase Brown (CIN) | Over 3.5 receptions | +134 | 4.0 | +15.8% | 55.6% | 16 | LEAN
+Thu Dec 31 08:16 PM ET | Chase Brown (CIN) | Over 3.5 receptions | +124 | 4.0 | +15.8% | 55.6% | 16 | LEAN
 
 ### Ticket 2: 6-Leg Matchup
 
@@ -33,12 +33,12 @@ Thu Dec 31 08:16 PM ET | Jacoby Brissett (BAL) | Over 236.5 passing yards | -114
 Kickoff | Player | Prop | Odds | Expected TD | Prob Edge | Hit estimate | Def. rank | Tier
 --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---
 Thu Dec 31 08:16 PM ET | Derrick Henry (BAL) | Anytime TD | +120 | 0.91 | +14.1% | 59.6% | 12 | STRONG LEAN
-Thu Dec 31 08:16 PM ET | Tee Higgins (CIN) | Anytime TD | -115 | 0.97 | +8.4% | 61.9% | 15 | STRONG LEAN
+Thu Dec 31 08:16 PM ET | Tee Higgins (CIN) | Anytime TD | -120 | 0.97 | +7.4% | 61.9% | 15 | LEAN
 
 ## Live Odds & API Credit Audit
 
 - Target game date (Eastern): 2026-12-31.
 - Event odds requests: 1; only unlocked games on the target Eastern date were requested.
-- API credits: x-requests-remaining: 12217, x-requests-used: 7783, x-requests-last: 8
+- API credits: x-requests-remaining: 11980, x-requests-used: 8020, x-requests-last: 8
 
 Projections are estimates, not guarantees. Only live, unlocked FanDuel overs are shown.
