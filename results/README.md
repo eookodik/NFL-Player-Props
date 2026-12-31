@@ -1,29 +1,29 @@
 # NFL Player Props
 
-Updated: 2026-12-31 03:22 PM EST
+Updated: 2026-12-31 04:12 PM EST
 
 ## High-Probability 5-Leg, 6-Leg, and 7-Leg Prop Parlays
 
 ### Ticket 1: 5-Leg Core
 
-Kickoff ET | Player | Prop | Odds | Proj. | Edge | Hit | Def. | Score | Tier | Reason
+<sub>Kickoff</sub> | <sub>Player</sub> | <sub>Prop</sub> | <sub>Odds</sub> | <sub>Proj.</sub> | <sub>Edge</sub> | <sub>Hit</sub> | <sub>Def</sub> | <sub>Score</sub> | <sub>Tier</sub> | <sub>Reason</sub>
 --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- | ---
-12/31 08:16PM | Mark Andrews (BAL) | O 24.5 receiving yards | -146 | 34.8 | +42.0% | 73.7% | 32 | 74.17 | STRONG LEAN | def&nbsp;#32
-12/31 08:16PM | Tee Higgins (CIN) | Anytime TD | -115 | 1.0 | +8.4% | 61.9% | 15 | 59.05 | LEAN | 14%&nbsp;tgt&nbsp;share;&nbsp;9%&nbsp;red&#8209;zone;&nbsp;63%&nbsp;pass&nbsp;rate;&nbsp;def&nbsp;#15
-12/31 08:16PM | Derrick Henry (BAL) | Anytime TD | +120 | 0.9 | +15.0% | 60.5% | 12 | 66.21 | STRONG LEAN | 8%&nbsp;tgt&nbsp;share;&nbsp;50%&nbsp;red&#8209;zone;&nbsp;55%&nbsp;pass&nbsp;rate;&nbsp;def&nbsp;#12
-12/31 08:16PM | Samaje Perine (CIN) | Anytime TD | +120 | 0.9 | +14.0% | 59.5% | 15 | 63.24 | LEAN | 5%&nbsp;tgt&nbsp;share;&nbsp;23%&nbsp;red&#8209;zone;&nbsp;63%&nbsp;pass&nbsp;rate;&nbsp;def&nbsp;#15
-12/31 08:16PM | Jacoby Brissett (BAL) | O 274.5 passing yards | +210 | 248.9 | -9.3% | 50.0% | 25 | 67.46 | STRONG LEAN | 55%&nbsp;pass&nbsp;rate;&nbsp;def&nbsp;#25
+<sub>12/31 8:16p</sub> | <sub>M. Andrews (BAL)</sub> | <sub>O 24.5 Rec Yds</sub> | <sub>-146</sub> | <sub>34.8</sub> | <sub>+42%</sub> | <sub>74%</sub> | <sub>32</sub> | <sub>74</sub> | <sub>STRONG</sub> | <sub>def #32</sub>
+<sub>12/31 8:16p</sub> | <sub>J. Chase (CIN)</sub> | <sub>O 6.5 Recs</sub> | <sub>-158</sub> | <sub>8.9</sub> | <sub>+37%</sub> | <sub>74%</sub> | <sub>23</sub> | <sub>72</sub> | <sub>STRONG</sub> | <sub>33% tgt; #23</sub>
+<sub>12/31 8:16p</sub> | <sub>C. Brown (CIN)</sub> | <sub>O 2.5 Recs</sub> | <sub>-200</sub> | <sub>4.0</sub> | <sub>+62%</sub> | <sub>72%</sub> | <sub>16</sub> | <sub>60</sub> | <sub>LEAN</sub> | <sub>17% RZ; #16</sub>
+<sub>12/31 8:16p</sub> | <sub>J. Brissett (BAL)</sub> | <sub>O 224.5 Pass Yds</sub> | <sub>-158</sub> | <sub>248.9</sub> | <sub>+11%</sub> | <sub>67%</sub> | <sub>25</sub> | <sub>62</sub> | <sub>LEAN</sub> | <sub>55% pass; #25</sub>
+<sub>12/31 8:16p</sub> | <sub>T. Higgins (CIN)</sub> | <sub>Anytime TD</sub> | <sub>-115</sub> | <sub>0.97</sub> | <sub>+8%</sub> | <sub>62%</sub> | <sub>15</sub> | <sub>59</sub> | <sub>LEAN</sub> | <sub>14% tgt; #15</sub>
 
 ### Ticket 2: 6-Leg Matchup
 
-Kickoff ET | Player | Prop | Odds | Proj. | Edge | Hit | Def. | Score | Tier | Reason
+<sub>Kickoff</sub> | <sub>Player</sub> | <sub>Prop</sub> | <sub>Odds</sub> | <sub>Proj.</sub> | <sub>Edge</sub> | <sub>Hit</sub> | <sub>Def</sub> | <sub>Score</sub> | <sub>Tier</sub> | <sub>Reason</sub>
 --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- | ---
-12/31 08:16PM | Ja'Marr Chase (CIN) | O 10.5 receptions | +550 | 8.9 | -15.2% | 42.1% | 23 | 74.3 | STRONG LEAN | 33%&nbsp;tgt&nbsp;share;&nbsp;15%&nbsp;red&#8209;zone;&nbsp;63%&nbsp;pass&nbsp;rate;&nbsp;def&nbsp;#23
-12/31 08:16PM | Chase Brown (CIN) | O 7.5 receptions | +1400 | 4.0 | -46.0% | 27.8% | 16 | 61.32 | LEAN | 12%&nbsp;tgt&nbsp;share;&nbsp;17%&nbsp;red&#8209;zone;&nbsp;63%&nbsp;pass&nbsp;rate;&nbsp;def&nbsp;#16
-12/31 08:16PM | Joe Burrow (CIN) | O 399.5 passing yards | +1200 | 266.5 | -33.3% | 26.3% | 24 | 63.0 | LEAN | 63%&nbsp;pass&nbsp;rate;&nbsp;def&nbsp;#24
-12/31 08:16PM | Mark Andrews (BAL) | O 3.5 receptions | +114 | 4.2 | +20.2% | 63.2% | 27 | 69.48 | STRONG LEAN | 14%&nbsp;tgt&nbsp;share;&nbsp;8%&nbsp;red&#8209;zone;&nbsp;55%&nbsp;pass&nbsp;rate;&nbsp;def&nbsp;#27
-12/31 08:16PM | Tee Higgins (CIN) | Anytime TD | -115 | 1.0 | +8.4% | 61.9% | 15 | 59.05 | LEAN | 14%&nbsp;tgt&nbsp;share;&nbsp;9%&nbsp;red&#8209;zone;&nbsp;63%&nbsp;pass&nbsp;rate;&nbsp;def&nbsp;#15
-12/31 08:16PM | Derrick Henry (BAL) | O 49.5 rushing yards | +130 | 57.1 | +15.3% | 57.9% | 13 | 61.38 | LEAN | def&nbsp;#13
+<sub>12/31 8:16p</sub> | <sub>D. Henry (BAL)</sub> | <sub>Anytime TD</sub> | <sub>+120</sub> | <sub>0.93</sub> | <sub>+15%</sub> | <sub>60%</sub> | <sub>12</sub> | <sub>66</sub> | <sub>STRONG</sub> | <sub>50% RZ; #12</sub>
+<sub>12/31 8:16p</sub> | <sub>S. Perine (CIN)</sub> | <sub>Anytime TD</sub> | <sub>+120</sub> | <sub>0.90</sub> | <sub>+14%</sub> | <sub>59%</sub> | <sub>15</sub> | <sub>63</sub> | <sub>LEAN</sub> | <sub>23% RZ; #15</sub>
+<sub>12/31 8:16p</sub> | <sub>M. Andrews (BAL)</sub> | <sub>O 3.5 Recs</sub> | <sub>+114</sub> | <sub>4.2</sub> | <sub>+20%</sub> | <sub>63%</sub> | <sub>27</sub> | <sub>69</sub> | <sub>STRONG</sub> | <sub>14% tgt; #27</sub>
+<sub>12/31 8:16p</sub> | <sub>J. Chase (CIN)</sub> | <sub>O 6.5 Recs</sub> | <sub>-158</sub> | <sub>8.9</sub> | <sub>+37%</sub> | <sub>74%</sub> | <sub>23</sub> | <sub>72</sub> | <sub>STRONG</sub> | <sub>33% tgt; #23</sub>
+<sub>12/31 8:16p</sub> | <sub>C. Brown (CIN)</sub> | <sub>O 2.5 Recs</sub> | <sub>-200</sub> | <sub>4.0</sub> | <sub>+62%</sub> | <sub>72%</sub> | <sub>16</sub> | <sub>60</sub> | <sub>LEAN</sub> | <sub>17% RZ; #16</sub>
+<sub>12/31 8:16p</sub> | <sub>J. Brissett (BAL)</sub> | <sub>O 224.5 Pass Yds</sub> | <sub>-158</sub> | <sub>248.9</sub> | <sub>+11%</sub> | <sub>67%</sub> | <sub>25</sub> | <sub>62</sub> | <sub>LEAN</sub> | <sub>55% pass; #25</sub>
 
 ### Ticket 3: 7-Leg Max Payout
 
@@ -31,49 +31,48 @@ Not enough distinct qualifying players to fill this ticket.
 
 ## Top Individual Player Prop Plays
 
-Tables group composite scores. Edge is projection vs. line.
+Kickoff is Eastern. Tables group composite scores. Edge is projection vs. line. Reason: top usage share or warning, then opponent defense rank.
 
 ### TOP PRIORITY Props (Composite Score >= 75)
 
-Kickoff ET | Player | Prop | Odds | Proj. | Edge | Hit | Def. | Score | Tier | Reason
+<sub>Kickoff</sub> | <sub>Player</sub> | <sub>Prop</sub> | <sub>Odds</sub> | <sub>Proj.</sub> | <sub>Edge</sub> | <sub>Hit</sub> | <sub>Def</sub> | <sub>Score</sub> | <sub>Tier</sub> | <sub>Reason</sub>
 --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- | ---
-No qualifying upcoming plays. | — | — | — | — | — | — | — | — | — | —
+<sub>None</sub> | <sub>—</sub> | <sub>—</sub> | <sub>—</sub> | <sub>—</sub> | <sub>—</sub> | <sub>—</sub> | <sub>—</sub> | <sub>—</sub> | <sub>—</sub> | <sub>—</sub>
 
 ### STRONG LEAN Props (Composite Score 65–74)
 
-Kickoff ET | Player | Prop | Odds | Proj. | Edge | Hit | Def. | Score | Tier | Reason
+<sub>Kickoff</sub> | <sub>Player</sub> | <sub>Prop</sub> | <sub>Odds</sub> | <sub>Proj.</sub> | <sub>Edge</sub> | <sub>Hit</sub> | <sub>Def</sub> | <sub>Score</sub> | <sub>Tier</sub> | <sub>Reason</sub>
 --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- | ---
-12/31 08:16PM | Ja'Marr Chase (CIN) | O 10.5 receptions | +550 | 8.9 | -15.2% | 42.1% | 23 | 74.3 | STRONG LEAN | 33%&nbsp;tgt&nbsp;share;&nbsp;15%&nbsp;red&#8209;zone;&nbsp;63%&nbsp;pass&nbsp;rate;&nbsp;def&nbsp;#23
-12/31 08:16PM | Mark Andrews (BAL) | O 24.5 receiving yards | -146 | 34.8 | +42.0% | 73.7% | 32 | 74.17 | STRONG LEAN | def&nbsp;#32
-12/31 08:16PM | Ja'Marr Chase (CIN) | O 99.5 receiving yards | +152 | 113.7 | +14.2% | 57.9% | 26 | 70.32 | STRONG LEAN | def&nbsp;#26
-12/31 08:16PM | Mark Andrews (BAL) | O 3.5 receptions | +114 | 4.2 | +20.2% | 63.2% | 27 | 69.48 | STRONG LEAN | 14%&nbsp;tgt&nbsp;share;&nbsp;8%&nbsp;red&#8209;zone;&nbsp;55%&nbsp;pass&nbsp;rate;&nbsp;def&nbsp;#27
-12/31 08:16PM | Jacoby Brissett (BAL) | O 274.5 passing yards | +210 | 248.9 | -9.3% | 50.0% | 25 | 67.46 | STRONG LEAN | 55%&nbsp;pass&nbsp;rate;&nbsp;def&nbsp;#25
+<sub>12/31 8:16p</sub> | <sub>M. Andrews (BAL)</sub> | <sub>O 24.5 Rec Yds</sub> | <sub>-146</sub> | <sub>34.8</sub> | <sub>+42%</sub> | <sub>74%</sub> | <sub>32</sub> | <sub>74</sub> | <sub>STRONG</sub> | <sub>def #32</sub>
+<sub>12/31 8:16p</sub> | <sub>J. Chase (CIN)</sub> | <sub>O 6.5 Recs</sub> | <sub>-158</sub> | <sub>8.9</sub> | <sub>+37%</sub> | <sub>74%</sub> | <sub>23</sub> | <sub>72</sub> | <sub>STRONG</sub> | <sub>33% tgt; #23</sub>
+<sub>12/31 8:16p</sub> | <sub>J. Chase (CIN)</sub> | <sub>O 99.5 Rec Yds</sub> | <sub>+154</sub> | <sub>113.7</sub> | <sub>+14%</sub> | <sub>58%</sub> | <sub>26</sub> | <sub>70</sub> | <sub>STRONG</sub> | <sub>def #26</sub>
+<sub>12/31 8:16p</sub> | <sub>M. Andrews (BAL)</sub> | <sub>O 3.5 Recs</sub> | <sub>+114</sub> | <sub>4.2</sub> | <sub>+20%</sub> | <sub>63%</sub> | <sub>27</sub> | <sub>69</sub> | <sub>STRONG</sub> | <sub>14% tgt; #27</sub>
 
 ### LEAN / Starter Value Props (Composite Score 58–64)
 
-Kickoff ET | Player | Prop | Odds | Proj. | Edge | Hit | Def. | Score | Tier | Reason
+<sub>Kickoff</sub> | <sub>Player</sub> | <sub>Prop</sub> | <sub>Odds</sub> | <sub>Proj.</sub> | <sub>Edge</sub> | <sub>Hit</sub> | <sub>Def</sub> | <sub>Score</sub> | <sub>Tier</sub> | <sub>Reason</sub>
 --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- | ---
-12/31 08:16PM | Tee Higgins (CIN) | O 149.5 receiving yards | +1000 | 79.7 | -46.7% | 29.4% | 26 | 64.78 | LEAN | def&nbsp;#26
-12/31 08:16PM | Joe Burrow (CIN) | O 399.5 passing yards | +1200 | 266.5 | -33.3% | 26.3% | 24 | 63.0 | LEAN | 63%&nbsp;pass&nbsp;rate;&nbsp;def&nbsp;#24
-12/31 08:16PM | Derrick Henry (BAL) | O 49.5 rushing yards | +130 | 57.1 | +15.3% | 57.9% | 13 | 61.38 | LEAN | def&nbsp;#13
-12/31 08:16PM | Chase Brown (CIN) | O 7.5 receptions | +1400 | 4.0 | -46.0% | 27.8% | 16 | 61.32 | LEAN | 12%&nbsp;tgt&nbsp;share;&nbsp;17%&nbsp;red&#8209;zone;&nbsp;63%&nbsp;pass&nbsp;rate;&nbsp;def&nbsp;#16
-12/31 08:16PM | Justice Hill (BAL) | O 69.5 rushing yards | +490 | 46.4 | -33.3% | 36.8% | 13 | 60.22 | LEAN | def&nbsp;#13
-12/31 08:16PM | Tee Higgins (CIN) | O 9.5 receptions | +1500 | 5.0 | -46.9% | 23.5% | 23 | 59.83 | LEAN | 14%&nbsp;tgt&nbsp;share;&nbsp;9%&nbsp;red&#8209;zone;&nbsp;63%&nbsp;pass&nbsp;rate;&nbsp;def&nbsp;#23
+<sub>12/31 8:16p</sub> | <sub>J. Brissett (BAL)</sub> | <sub>O 224.5 Pass Yds</sub> | <sub>-158</sub> | <sub>248.9</sub> | <sub>+11%</sub> | <sub>67%</sub> | <sub>25</sub> | <sub>62</sub> | <sub>LEAN</sub> | <sub>55% pass; #25</sub>
+<sub>12/31 8:16p</sub> | <sub>D. Henry (BAL)</sub> | <sub>O 49.5 Rush Yds</sub> | <sub>+130</sub> | <sub>57.1</sub> | <sub>+15%</sub> | <sub>58%</sub> | <sub>13</sub> | <sub>61</sub> | <sub>LEAN</sub> | <sub>def #13</sub>
+<sub>12/31 8:16p</sub> | <sub>C. Brown (CIN)</sub> | <sub>O 2.5 Recs</sub> | <sub>-200</sub> | <sub>4.0</sub> | <sub>+62%</sub> | <sub>72%</sub> | <sub>16</sub> | <sub>60</sub> | <sub>LEAN</sub> | <sub>17% RZ; #16</sub>
+<sub>12/31 8:16p</sub> | <sub>T. Higgins (CIN)</sub> | <sub>O 4.5 Recs</sub> | <sub>-122</sub> | <sub>5.0</sub> | <sub>+12%</sub> | <sub>59%</sub> | <sub>23</sub> | <sub>58</sub> | <sub>LEAN</sub> | <sub>14% tgt; #23</sub>
 
 
 ### Anytime Touchdown Scorer Plays
 
-Kickoff ET | Player | Prop | Odds | Exp. TD | Prob. edge | Hit | Def. | Score | Tier | Reason
+Proj. is expected touchdowns; Edge is probability vs. price.
+
+<sub>Kickoff</sub> | <sub>Player</sub> | <sub>Prop</sub> | <sub>Odds</sub> | <sub>Proj.</sub> | <sub>Edge</sub> | <sub>Hit</sub> | <sub>Def</sub> | <sub>Score</sub> | <sub>Tier</sub> | <sub>Reason</sub>
 --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- | ---
-12/31 08:16PM | Derrick Henry (BAL) | Anytime TD | +120 | 0.93 | +15.0% | 60.5% | 12 | 66.21 | STRONG LEAN | 8%&nbsp;tgt&nbsp;share;&nbsp;50%&nbsp;red&#8209;zone;&nbsp;55%&nbsp;pass&nbsp;rate;&nbsp;def&nbsp;#12
-12/31 08:16PM | Samaje Perine (CIN) | Anytime TD | +120 | 0.90 | +14.0% | 59.5% | 15 | 63.24 | LEAN | 5%&nbsp;tgt&nbsp;share;&nbsp;23%&nbsp;red&#8209;zone;&nbsp;63%&nbsp;pass&nbsp;rate;&nbsp;def&nbsp;#15
-12/31 08:16PM | Tee Higgins (CIN) | Anytime TD | -115 | 0.97 | +8.4% | 61.9% | 15 | 59.05 | LEAN | 14%&nbsp;tgt&nbsp;share;&nbsp;9%&nbsp;red&#8209;zone;&nbsp;63%&nbsp;pass&nbsp;rate;&nbsp;def&nbsp;#15
+<sub>12/31 8:16p</sub> | <sub>D. Henry (BAL)</sub> | <sub>Anytime TD</sub> | <sub>+120</sub> | <sub>0.93</sub> | <sub>+15%</sub> | <sub>60%</sub> | <sub>12</sub> | <sub>66</sub> | <sub>STRONG</sub> | <sub>50% RZ; #12</sub>
+<sub>12/31 8:16p</sub> | <sub>S. Perine (CIN)</sub> | <sub>Anytime TD</sub> | <sub>+120</sub> | <sub>0.90</sub> | <sub>+14%</sub> | <sub>59%</sub> | <sub>15</sub> | <sub>63</sub> | <sub>LEAN</sub> | <sub>23% RZ; #15</sub>
+<sub>12/31 8:16p</sub> | <sub>T. Higgins (CIN)</sub> | <sub>Anytime TD</sub> | <sub>-115</sub> | <sub>0.97</sub> | <sub>+8%</sub> | <sub>62%</sub> | <sub>15</sub> | <sub>59</sub> | <sub>LEAN</sub> | <sub>14% tgt; #15</sub>
 
 ## Live Odds & API Credit Audit
 
 - Target game date (Eastern): 2026-12-31.
 - FanDuel did not list player_pass_attempts_alternate for event be268ce293cf4fad1c0c867a3ca4c257.
 - Event odds requests: 1; only unlocked games on the target Eastern date were requested.
-- API credits: x-requests-remaining: 11442, x-requests-used: 8558, x-requests-last: 9
+- API credits: x-requests-remaining: 11388, x-requests-used: 8612, x-requests-last: 9
 
 Projections are estimates, not guarantees. Only live, unlocked FanDuel overs are shown.
