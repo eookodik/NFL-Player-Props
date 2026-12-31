@@ -2,6 +2,7 @@
 """Collect and grade FanDuel NFL player props."""
 
 import csv
+import html
 import io
 import math
 import os
@@ -419,11 +420,15 @@ def usage_delta(stats, player_id, team, stat, defense_rank, usage):
     else:
         missing.append("defense rank")
     delta = sum((value - baseline) * 100 for _, value, baseline in parts)
+    labels = {"target share L5/season": "tgt share", "red-zone share": "red-zone",
+              "neutral pass rate": "pass rate"}
     reason = "; ".join(
-        f"{name} {int(defense_rank)}" if name == "defense rank" else f"{name} {value:.0%}"
+        f"def #{int(defense_rank)}" if name == "defense rank" else f"{value:.0%} {labels[name]}"
         for name, value, _ in parts) or "Usage data unavailable"
     if missing:
-        reason += "; unavailable: " + ", ".join(missing)
+        missing_labels = {"target share": "tgt", "red-zone share": "red-zone",
+                          "neutral pass rate": "pass", "defense rank": "def"}
+        reason += "; missing " + "/".join(missing_labels[name] for name in missing)
     return float(np.clip(delta, -50, 50)), reason
 
 
@@ -446,14 +451,27 @@ def score_tier(score):
     return "PASS"
 
 
-def volume_ok(history):
+def volume_ok(history, stats, snaps):
     position = history.iloc[-1]["position"]
+    team = history.iloc[-1]["recent_team"]
+    history = history[history["recent_team"] == team]
+    snap = snaps.get((normalized(history.iloc[-1]["player_display_name"]), team))
+    snap = float(snap) if snap is not None and pd.notna(snap) else None
     if position == "QB":
-        return history["attempts"].mean() >= 20
+        attempts = history["attempts"]
+        return attempts.notna().all() and attempts.mean() >= 15
     if position == "RB":
-        return history["carries"].mean() >= 8.5
+        touches = history[["carries", "receptions"]]
+        return (snap is not None and snap >= .35) or (
+            touches.notna().all().all() and touches.sum(axis=1).mean() >= 8)
     if position in {"WR", "TE"}:
-        return history["targets"].mean() >= 3.5
+        games = ["season", "season_type", "week"]
+        played = history[games].drop_duplicates()
+        if len(played) < 3:
+            return False
+        team_games = stats[stats["recent_team"] == team].merge(played, on=games)
+        share, _ = target_share_rank(team_games, history.iloc[-1]["player_id"], team)
+        return (share is not None and share >= .12) or (snap is not None and snap >= .55)
     return False
 
 
@@ -474,6 +492,8 @@ def evaluate_event(event, odds, stats, factors, game, injured, wind, snaps, now,
             continue
         key = normalized(latest["player_display_name"])
         players.setdefault(key, []).append((player_id, history))
+    players = {key: matches for key, matches in players.items()
+               if len(matches) == 1 and volume_ok(matches[0][1], stats, snaps)}
     rows = []
     for bookmaker in odds.get("bookmakers", []):
         if bookmaker.get("key") != "fanduel":
@@ -669,10 +689,20 @@ def pool_key(row):
     return (-float(row.get("hit_probability") or 0), -float(row.get("edge_pct") or 0), str(row["player_id"]))
 
 
+def best_player_markets(rows):
+    best = {}
+    for row in rows:
+        key = (row["player_id"], row.get("stat"))
+        if key not in best or float(row.get("composite_score") or 0) > float(best[key].get("composite_score") or 0):
+            best[key] = row
+    return list(best.values())
+
+
 def candidate_pool(rows, now):
     slate = target_game_date((r["kickoff"] for r in rows), now)
     return sorted(
-        (r for r in rows if r["tier"] in {"TOP PRIORITY", "STRONG LEAN", "LEAN"}
+        (r for r in best_player_markets(r for r in rows if parse_time(r["kickoff"]) > now)
+         if r["tier"] in {"TOP PRIORITY", "STRONG LEAN", "LEAN"}
          and (r.get("stat") == ANYTIME_TD_STAT or (
              not lottery_line(r)
              and (r.get("position") not in {"WR", "TE", "RB"} or r.get("role") in PRIMARY_ROLES)))
@@ -790,10 +820,7 @@ def write_log(rows):
 def fmt_leg(row):
     kickoff = parse_time(row["kickoff"]).astimezone(ET).strftime("%m/%d %I:%M%p")
     name = str(row["player"]).replace("|", "\\|")
-    reason = str(row.get("reason") or "—").replace("|", "\\|")
-    flags = row.get("guardrails")
-    if flags:
-        reason += "; " + str(flags).replace(";", ", ")
+    reason = fmt_reason(row)
     score = row.get("composite_score", "")
     label = "passing attempts" if row["stat"] == "attempts" else row["stat"].replace("_", " ")
     prop = "Anytime TD" if row["stat"] == ANYTIME_TD_STAT else f"O {row['line']} {label}"
@@ -803,16 +830,23 @@ def fmt_leg(row):
 def fmt_td(row):
     kickoff = parse_time(row["kickoff"]).astimezone(ET).strftime("%m/%d %I:%M%p")
     name = str(row["player"]).replace("|", "\\|")
-    reason = str(row.get("reason") or "—").replace("|", "\\|")
-    if row.get("guardrails"):
-        reason += "; " + str(row["guardrails"]).replace(";", ", ")
+    reason = fmt_reason(row)
     return (f"{kickoff} | {name} ({row['team']}) | Anytime TD | {int(row['odds']):+d} | "
             f"{float(row['projection']):.2f} | {float(row['edge_pct']):+.1f}% | "
             f"{float(row['hit_probability']):.1%} | {row.get('defense_rank') or '—'} | "
             f"{row.get('composite_score', '')} | {row['tier']} | {reason}")
 
 
+def fmt_reason(row):
+    reason = " ".join(str(row.get("reason") or "—").split())
+    if row.get("guardrails"):
+        reason += "; " + " ".join(str(row["guardrails"]).replace(";", ", ").split())
+    return (html.escape(reason).replace("|", "&#124;").replace(" ", "&nbsp;")
+            .replace("-", "&#8209;").replace("/", "/&#8288;"))
+
+
 def render(rows, audit, now):
+    rows = best_player_markets(r for r in rows if parse_time(r["kickoff"]) > now)
     lines = ["# NFL Player Props", "", f"Updated: {now.astimezone(ET):%Y-%m-%d %I:%M %p %Z}", "",
              "## High-Probability 5-Leg, 6-Leg, and 7-Leg Prop Parlays", ""]
     tickets = dict(build_tickets(rows, now))
@@ -831,14 +865,15 @@ def render(rows, audit, now):
         lines += [fmt_leg(row)
                   for row in sorted(tickets[size], key=lambda r: r["kickoff"])]
         lines.append("")
-    lines += ["## Top Individual Player Prop Plays", "", "Table headings group hit estimates; row tiers use composite scores. Edge is projection vs. line.", ""]
+    lines += ["## Top Individual Player Prop Plays", "", "Tables group composite scores. Edge is projection vs. line.", ""]
     header = ["Kickoff ET | Player | Prop | Odds | Proj. | Edge | Hit | Def. | Score | Tier | Reason",
               "--- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- | ---"]
-    for title, low, high in [("TOP PRIORITY (hit estimate ≥75%)", .75, 1.01),
-                              ("STRONG LEAN (hit estimate 70%–74.9%)", .70, .75)]:
+    for title, low, high in [("TOP PRIORITY Props (Composite Score >= 75)", 75, float("inf")),
+                              ("STRONG LEAN Props (Composite Score 65–74)", 65, 75),
+                              ("LEAN / Starter Value Props (Composite Score 58–64)", 58, 65)]:
         lines += [f"### {title}", ""] + header
         qualifying = sorted(
-            (r for r in rows if r.get("stat") != ANYTIME_TD_STAT and low <= float(r["hit_probability"]) < high
+            (r for r in rows if r.get("stat") != ANYTIME_TD_STAT and low <= float(r.get("composite_score") or 0) < high
              and parse_time(r["kickoff"]) > now),
             key=lambda r: (parse_time(r["kickoff"]), -float(r.get("composite_score") or 0)))
         lines += [fmt_leg(row) for row in qualifying] or ["No qualifying upcoming plays. | — | — | — | — | — | — | — | — | — | —"]
@@ -871,7 +906,7 @@ def main():
         snap = load_snaps(season)
     except (requests.RequestException, ValueError, KeyError):
         snap = {}
-        audit.append("Snap counts unavailable; snap shares omitted.")
+        audit.append("Snap counts unavailable; players must qualify on target share or touches instead.")
     try:
         injured = injuries()
     except (requests.RequestException, ValueError, KeyError):

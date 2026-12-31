@@ -51,12 +51,21 @@ before betting; an unknown injury feed does not mean the player is healthy.
 Started games, unmatched players, unavailable required stats and invalid
 offers cannot be scored and are excluded.
 
-The two individual tables use **hit-estimate** bands of at least 75% and
-70%–under 75%; their headings are independent of each row's score-based tier.
-They sort by kickoff Eastern, then score descending. Edge in those tables is
-the projection-to-line percentage; score uses probability edge instead. The
-Anytime TD table and parlay tickets are separate. Markdown rendering and screen
-width determine whether a table scrolls.
+Before scoring any market, WRs and TEs must have at least three games with
+their current team and either a 12% target share in those games or a 55%
+season offensive snap share. RBs need a 35% season offensive snap share or
+eight carries plus receptions per game. QBs need 15 pass attempts per game.
+Rates use current-season logs for the current team; missing inputs cannot
+satisfy a floor. If snaps are unavailable, the alternative volume floor must
+be met. These checks also apply to anytime TDs and parlay legs.
+
+The three individual tables use composite-score bands of 75+, 65–under 75,
+and 58–under 65. They sort by kickoff Eastern, then score descending. Each
+player has at most one displayed line per stat market, selected by highest
+composite score across main and alternate offers; tickets use the same
+selection. Edge in the individual tables is the projection-to-line percentage;
+score uses probability edge instead. Reasons are compact and non-wrapping;
+on narrow screens the table may scroll horizontally.
 
 ## Logging and failures
 
